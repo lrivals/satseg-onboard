@@ -19,6 +19,10 @@ la qualité de segmentation (mIoU) ?**
 - [docs/cadrage.md](docs/cadrage.md) : constat, axes, protocoles, jeux de données, décisions.
 - [docs/taches.md](docs/taches.md) : plan de travail et tâches par phase (T01 à T83).
 - [docs/litterature.md](docs/litterature.md) : revue de la littérature et choix des axes.
+- [docs/donnees.md](docs/donnees.md) : licences et accès des jeux, ce qui est téléchargé.
+- [docs/environnement.md](docs/environnement.md) : environnement Python figé, chaînes FPGA prévues pour la KV260.
+- `python -m satseg.data.splits` : découpages officiels et par région dans `data/splits/` ; `tools/telecharger.py`, `tools/get_datasets.sh`, `tools/stats_donnees.py` : données et statistiques.
+- [docs/data-drive.md](docs/data-drive.md) : jeux archivés sur Google Drive, Colab, reprise d'entraînement.
 
 ## Règles
 
@@ -27,4 +31,4 @@ la qualité de segmentation (mIoU) ?**
 - Les données (`data/`), les poids (`checkpoints/`) et les sorties d'expériences (`experiments/`) restent hors de git.
 - Les licences des jeux de données se lisent avant le téléchargement.
 
-État : cadrage et plan écrits, aucune implémentation.
+État : phase 1 (données et environnement) faite, sauf le téléchargement de CloudSEN12+ en cours ; relecture T16 attendue. Aucun modèle entraîné.

@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "satseg-onboard"
+version = "0.1.0"
+description = "Segmentation d'images satellite embarquée : U-Net compact, incertitude et quantification pour FPGA"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+# Dépendances directes. L'environnement complet et figé (transitives comprises) est dans requirements.txt ;
+# torch et torchvision s'installent en version CPU depuis https://download.pytorch.org/whl/cpu.
+dependencies = [
+    "torch==2.15.0",
+    "torchvision==0.29.2",
+    "brevitas==0.13.4",
+    "torchgeo==0.10.1",
+    "rasterio==1.5.2",
+    "tacoreader==0.5.3",
+    "numpy==2.5.5",
+    "pandas==3.1.2",
+    "pyarrow==27.0.0",
+    "matplotlib==3.11.2",
+    "tifffile==2026.12.12",
+    "scipy==1.18.1",
+    "scikit-learn==1.10.0",
+    "tqdm==4.70.2",
+    "pyyaml==6.0.5",
+]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]

@@ -23,9 +23,10 @@
 \begin{abstract}
 Le projet étudie la segmentation d'images satellite à bord, sur FPGA, autour de trois questions : tenir dans un budget
 matériel de quelques watts, résister au changement de capteur ou de région, et savoir quand la prédiction est fausse.
-Aucun jeu n'est encore choisi (décision T02). Ce rapport mesure les deux candidats de l'axe principal (A) à partir de
-leurs étiquettes et métadonnées publiques, sans télécharger les images : Sen1Floods11 (masques d'eau) et
-CloudSEN12+ (nuages). Il relie ce qu'on y voit aux tâches du plan. Il se régénère seul quand un jeu arrive dans
+Les deux jeux de l'axe principal (A) sont retenus (décision T02) : Sen1Floods11 (masques d'eau) et CloudSEN12+
+(nuages). Ce rapport les mesure à partir de leurs étiquettes et métadonnées publiques, puis, une fois les images
+téléchargées, à partir des bandes elles-mêmes, par split du découpage par région (T13). Il relie ce qu'on y voit aux
+tâches du plan. Il se régénère seul quand un jeu arrive dans
 \texttt{data/raw/}.
 \end{abstract}
 
@@ -87,9 +88,9 @@ Eau : part de l'eau parmi les pixels étiquetés.}
 Ce que les chiffres imposent :
 \begin{itemize}
 \item \textbf{le découpage officiel ne tient pas de région à l'écart} : chacune des dix régions est à la fois en
-  train, val et test. Seule la Bolivie (\senBolivie{} puces) est hors entraînement. Pour l'axe A, il faudra un
-  découpage par région maison (validation croisée en laissant une région de côté, 10 ou 11 plis), car \senBolivie{}
-  puces ne suffisent pas à classer des méthodes d'incertitude ;
+  train, val et test. Seule la Bolivie (\senBolivie{} puces) est hors entraînement. Le découpage par région
+  retenu (T13, section~\ref{sec:splits}) tient à l'écart l'Amérique du Sud entière (Bolivie et Paraguay), car
+  \senBolivie{} puces ne suffisent pas à classer des méthodes d'incertitude ;
 \item \textbf{l'eau est rare} : \senEauTous{}\,\% des pixels étiquetés, \senEauMed{}\,\% sur la puce médiane, et
   \senSansEau{} puces sans eau du tout. La mIoU de la classe eau et la détection d'erreurs seront dominées par
   quelques puces très inondées : à rapporter au pixel et à l'image ;
@@ -101,6 +102,39 @@ Ce que les chiffres imposent :
 \end{itemize}
 \else
 Étiquettes pas encore téléchargées.
+\fi
+
+\ifsenimg
+\subsection*{Images Sentinel-1 et Sentinel-2}
+
+\senImgPuces{} puces S1 (VV, VH en dB) et S2 (13 bandes L1C) ; statistiques sur un pixel sur 16, par split du
+découpage \og \senImgSchema{} \fg. Entre parenthèses : écart type. Invalides : part maximale de pixels non finis
+(NaN) parmi les splits.
+
+\begin{table}[H]
+\centering\small
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{\tableSenBandesSun}
+\caption{Sentinel-1 : rétrodiffusion moyenne (dB) par split.}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{\tableSenBandesSdeux}
+\caption{Sentinel-2 : valeur moyenne de chaque bande par split, telle que stockée dans les puces.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{sen1floods11_s2_bandes.pdf}
+\caption{Sentinel-2 : médiane et intervalle des centiles 1 à 99 de chaque bande, par split.}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{\tableSenClassesPix}
+\caption{Pixels de chaque classe par split (\%), rapport entre la classe majoritaire et la minoritaire, et puces
+entièrement sans label.}
+\end{table}
 \fi
 
 \section{CloudSEN12+ : nuages et ombres}
@@ -148,6 +182,48 @@ Ce que les chiffres imposent :
 Métadonnées pas encore téléchargées.
 \fi
 
+\ifcsimg
+\subsection*{Images Sentinel-2 L1C}
+
+\csImgPatchs{} patchs annotés à la main (\emph{high}) téléchargés. Bandes : au plus \csImgMax{} patchs tirés par
+split, un pixel sur 16, remplissage à zéro exclu ; classes : tous les masques. Découpage \og \csImgSchema{} \fg.
+
+\begin{table}[H]
+\centering\small
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{\tableCsBandes}
+\caption{Sentinel-2 L1C : valeur numérique moyenne de chaque bande par split (réflectance $\times 10^4$).}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{cloudsen12_s2_bandes.pdf}
+\caption{CloudSEN12+ : médiane et intervalle des centiles 1 à 99 de chaque bande, par split.}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{\tableCsClassesPix}
+\caption{Pixels de chaque classe par split, mesurés sur les masques (\%). Le remplissage à zéro des patchs $509\times509$ portés à $512\times512$ (1,2\,\% des pixels) est étiqueté 0 et compte donc comme clair : le chargeur de la phase 2 devra le rogner.}
+\end{table}
+\fi
+
+\section{Découpages retenus}\label{sec:splits}
+
+Deux schémas par jeu, produits par \texttt{python -m satseg.data.splits} dans \texttt{data/splits/} et vérifiés par
+un test qui refuse une tuile présente dans deux splits ou une tuile de la région tenue à l'écart hors du split
+\og test région\fg. \emph{Officiel} : découpage des auteurs. \emph{Région} : une région entière passe en test
+région, le reste garde son split officiel. Sen1Floods11 : Amérique du Sud (Bolivie et Paraguay) ; CloudSEN12+ :
+Océanie (zone Equi7Grid OC). Les patchs d'un même site (\texttt{roi\_id}) de CloudSEN12+ sont déjà dans un seul
+split officiel.
+
+\ifsplits
+\begin{table}[H]
+\centering\small
+\tableSplits
+\caption{Tuiles par split et par schéma (CloudSEN12+ : patchs \emph{high}, $509\times509$ et $2000\times2000$).}
+\end{table}
+\fi
+
 \section{Comparaison pour la décision T02}
 
 \begin{table}[H]
@@ -170,16 +246,15 @@ Référence embarquée publiée & pas sur FPGA dans la revue (WorldFloods sur Je
 \end{table}
 
 Les mesures confirment la recommandation du cadrage, \textbf{Sen1Floods11 pour démarrer}, avec une précision :
-l'axe A ne pourra pas reprendre le découpage officiel. La première tâche de données (T13) devient un découpage par
-région en plis, vérifié par un test qui refuse une région présente dans deux ensembles d'un même pli.
+l'axe A ne pourra pas reprendre le découpage officiel. La tâche de découpage (T13) a donc produit un découpage par
+région maison pour chaque jeu (section~\ref{sec:splits}).
 CloudSEN12+ reste le jeu de comparaison, lu par patchs à distance plutôt que téléchargé en entier.
 
 \section{Tâches visées}
 
 \begin{enumerate}
-\item \textbf{Phase 1} (après T01 à T06) : télécharger les images de Sen1Floods11 (T12) ; découpage par région en
-  plis (T13) ; statistiques des bandes S1 et S2 (T14, complète ce rapport) ; archives Drive et notebook Colab si
-  T03 le prévoit (T15).
+\item \textbf{Phase 1} : images de Sen1Floods11 et de CloudSEN12+ (T12) ; découpage par région (T13) ;
+  statistiques des bandes (T14, ce rapport) ; archives Drive et notebook Colab (T15) ; relecture (T16).
 \item \textbf{Phase 2} : U-Net compact sans attention en FP32, mIoU sur la région tenue à l'écart (T20) ; métriques
   communes, détection d'erreurs au pixel et à l'image (T21) ; scores d'incertitude sans réentraînement, puis
   méthodes entraînées et ensemble de 5 (T22 à T24).
