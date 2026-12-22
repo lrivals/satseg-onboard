@@ -10,11 +10,11 @@ Les tâches d'une phase partent sur le suivi quand la phase précédente est clo
 
 | Id | Tâche | Qui | Taille |
 |---|---|---|---|
-| T01 | Choisir la carte FPGA et la chaîne d'outils : Brevitas + FINN (INT4 et INT8 sur carte, recommandé), Vitis AI DPU (INT8 seulement), ou les deux | @toi | S |
-| T02 | Choisir le jeu de départ de l'axe A : Sen1Floods11 (recommandé, petit) ou CloudSEN12+ | @toi | S |
-| T03 | Choisir les moyens de calcul : CPU local seul, Colab + Drive (recommandé pour les modèles de fondation et les ensembles), ou les deux | @toi | S |
-| T04 | Valider l'ordre des axes : A, puis B et C sur ses modèles, D en parallèle (recommandé) | @toi | S |
-| T05 | Choisir le niveau d'autonomie du projet (actuellement manuel) | @toi | S |
+| T01 | ✅ Carte et chaîne : Kria KV260, FINN + Brevitas (INT4/INT8 sur carte) et Vitis AI DPU (INT8) | @toi | S |
+| T02 | ✅ Jeux de départ : Sen1Floods11 et CloudSEN12+ dès le départ | @toi | S |
+| T03 | ✅ Calcul : CPU local pour les petits U-Net, Colab + Drive pour les ensembles, les modèles de fondation et FLAIR | @toi | S |
+| T04 | ✅ Ordre des axes : A, puis B et C sur ses modèles, D en parallèle | @toi | S |
+| T05 | ✅ Autonomie : phases 1 à 3 sans validation intermédiaire, arrêt à T33 et avant la carte | @toi | S |
 | T06 | Lire les deux articles qui pèsent sur la nouveauté de A : Myojin 2020 (accès éditeur) et Nurzhakyp 2026 (accès libre) ; dire si A reste neuf | @toi | M |
 
 ## Phase 1 — Données et environnement
@@ -23,9 +23,10 @@ Les tâches d'une phase partent sur le suivi quand la phase précédente est clo
 |---|---|---|---|
 | T10 | Lire licences et accès de Sen1Floods11, CloudSEN12+, 95-Cloud, WorldFloods, FLAIR, PASTIS ; noter dans `docs/donnees.md` | @ia | M |
 | T11 | Environnement Python (PyTorch, Brevitas, rasterio, torchgeo) aux versions figées | @ia | S |
-| T12 | Télécharger Sen1Floods11 (ou le jeu choisi en T02) dans `data/raw/` | @ia | M |
-| T13 | Split par région : une région entière tenue à l'écart pour le test, avec un test qui refuse une tuile présente dans deux splits | @ia | S |
-| T14 | Statistiques du jeu : bandes, classes, déséquilibre, tuiles sans label | @ia | S |
+| T12 | Télécharger Sen1Floods11 (images et masques) dans `data/raw/` | @ia | M |
+| T12b | Télécharger CloudSEN12+ dans `data/raw/` | @ia | M |
+| T13 | Split par région pour chacun des deux jeux : une région entière tenue à l'écart pour le test, avec un test qui refuse une tuile présente dans deux splits | @ia | S |
+| T14 | Statistiques des deux jeux : bandes, classes, déséquilibre, tuiles sans label (compléter `tools/stats_donnees.py` et `docs/rapport-donnees/`) | @ia | S |
 | T15 | Archives Drive des jeux (skill drive-data-archives) et gabarit de notebook Colab avec reprise, si T03 le prévoit | @ia | M |
 | T16 | Relire le pipeline de données et le split | @toi | S |
 
@@ -53,8 +54,8 @@ Les tâches d'une phase partent sur le suivi quand la phase précédente est clo
 
 | Id | Tâche | Qui | Taille |
 |---|---|---|---|
-| T40 | Chaîne de synthèse (FINN ou Vitis AI selon T01) pour le U-Net de base | @ia | L |
-| T41 | Mettre la carte en route et la relier au PC | @attente(carte FPGA) | M |
+| T40 | Chaînes de synthèse pour le U-Net de base : FINN pour INT4/INT8, Vitis AI pour l'INT8 sur DPU | @ia | L |
+| T41 | Mettre la KV260 en route et la relier au PC | @attente(KV260, partagée avec un autre projet) | M |
 | T42 | Qualité remesurée sur la carte : écart avec l'émulation, par méthode | @ia | M |
 | T43 | Latence, énergie, ressources de chaque méthode d'incertitude | @ia | M |
 | T44 | Test sur un autre capteur ou une autre région (prépare C) | @ia | M |
