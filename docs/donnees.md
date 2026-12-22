@@ -332,6 +332,8 @@ Par `tools/telecharger.py` (reprise, taille et MD5 vérifiés quand la source le
 |---|---|---|---|
 | Sen1Floods11 v1.1 | sous-ensemble annoté à la main : 446 puces × `S1Hand`, `S2Hand`, `LabelHand`, `JRCWaterHand`, `S1OtsuLabelHand`, et les 4 CSV de `splits/flood_handlabeled` | 1,7 Go | complet (22/12/2026) |
 | CloudSEN12+ v1.1 (L1C) | patchs `high` : 10 000 de 509×509 et 847 de 2000×2000 (image 13 bandes L1C + masque) | ~30 Go estimés | en file (tâche de calcul différée) |
+| 38-Cloud | `data/raw/38-cloud/` : 8 400 patchs d'entraînement (18 scènes) et 9 201 de test (20 scènes), bandes rouge, vert, bleu, PIR et masques, scènes entières, métadonnées | 17 Go | complet (22/12/2026, zip Kaggle téléchargé à la main) |
+| 95-Cloud (complément) | `data/raw/95-cloud/` : 26 301 patchs d'entraînement ajoutés (75 scènes) ; avec 38-Cloud, 34 701 patchs et le test de 38-Cloud | 18 Go | complet (22/12/2026, zip Kaggle téléchargé à la main) |
 
 **Pourquoi un sous-ensemble de CloudSEN12+.** Le mode L1C complet pèse 95 Go (cinq fichiers `.taco` sur Hugging
 Face) et tiendrait sur le disque, mais 49 400 de ses 50 247 patchs portent des étiquettes `scribble` (quelques
