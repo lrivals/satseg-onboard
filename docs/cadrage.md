@@ -94,16 +94,10 @@ Licences et accès à vérifier avant tout téléchargement.
 
 ## Calcul
 
-Petits U-Net entraînés sur CPU (22 threads, 62 Go, pas de GPU) ; ensembles, modèles de fondation et affinage FLAIR
-sur GPU (Colab, avec jeux archivés sur le Drive). Synthèse et mesures matérielles sur une **Kria KV260** : FINN +
-Brevitas pour l'INT4 et l'INT8 sur carte (flot de données), DPU Vitis AI pour un INT8 comparable aux travaux sur DPU.
+Entraînements de petits U-Net possibles sur CPU ; modèles de fondation, ensembles et affinage FLAIR sur GPU (Colab,
+avec jeux archivés sur le Drive). Synthèse et mesures matérielles sur une carte FPGA à choisir.
 
-## Décisions (22/12/2026)
+## Décisions à prendre
 
-| Sujet | Décision |
-|---|---|
-| Carte et chaîne (T01) | Kria KV260 ; FINN + Brevitas pour INT4 et INT8 sur carte ; DPU Vitis AI pour l'INT8 comparable à Nurzhakyp 2026 |
-| Jeux de départ (T02) | Sen1Floods11 et CloudSEN12+ dès le départ : Sen1Floods11 pour la mise au point, CloudSEN12+ pour la comparaison avec Kněžík 2025 |
-| Calcul (T03) | CPU local pour les petits U-Net ; Colab + Drive pour les ensembles, les modèles de fondation et FLAIR |
-| Ordre des axes (T04) | A d'abord ; B et C sur ses modèles ; D en parallèle |
-| Autonomie (T05) | phases 1 à 3 menées sans validation intermédiaire ; arrêt au critère T33 et avant tout travail sur la carte |
+Voir la phase 0 de [taches.md](taches.md) : carte et chaîne d'outils FPGA, jeu de départ, moyens de calcul, ordre des
+axes, autonomie des agents.
