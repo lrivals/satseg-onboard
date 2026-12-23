@@ -1,0 +1,28 @@
+% Schéma explicatif : d'où viennent les jeux (capteur, annotation) et à quel axe du projet ils servent.
+\begin{tikzpicture}[node distance=3mm and 9mm]
+  \node[font=\small\bfseries] (t1) at (0,0) {Capteur};
+  \node[font=\small\bfseries] (t2) at (4.3,0) {Jeu};
+  \node[font=\small\bfseries] (t3) at (8.9,0) {Annotation};
+  \node[font=\small\bfseries] (t4) at (12.9,0) {Axes};
+  % capteurs
+  \node[bloc=gray!12, text width=27mm] (s1) at (0,-1.1) {Sentinel-1\\[-1pt]{\scriptsize radar, VV et VH}};
+  \node[bloc=gray!12, text width=27mm] (s2) at (0,-2.6) {Sentinel-2\\[-1pt]{\scriptsize optique, \senSdeuxBandes{} bandes}};
+  \node[bloc=gray!12, text width=27mm] (l8) at (0,-4.1) {Landsat 8\\[-1pt]{\scriptsize optique ; R, V, B, PIR}};
+  % jeux
+  \node[bloc=blue!8, text width=27mm] (sen) at (4.3,-1.1) {Sen1Floods11\\[-1pt]{\scriptsize eau, inondations}};
+  \node[bloc=blue!8, text width=27mm] (cs) at (4.3,-2.6) {CloudSEN12+\\[-1pt]{\scriptsize nuages et ombres}};
+  \node[bloc=blue!8, text width=27mm] (lc) at (4.3,-4.1) {38-Cloud, 95-Cloud\\[-1pt]{\scriptsize nuages}};
+  % annotation
+  \node[bloc=orange!12, text width=36mm] (asen) at (8.9,-1.1) {analystes, à la main\\[-1pt]{\scriptsize carte S2 corrigée, « no data »}};
+  \node[bloc=orange!12, text width=36mm] (acs) at (8.9,-2.6) {experts, outil d'apprentissage actif\\[-1pt]{\scriptsize quatre classes}};
+  \node[bloc=orange!12, text width=36mm] (alc) at (8.9,-4.1) {masques manuels\\[-1pt]{\scriptsize scènes d'entraînement}};
+  % axes
+  \node[bloc=green!12, text width=17mm] (xa) at (12.9,-1.1) {A, B};
+  \node[bloc=green!12, text width=17mm] (xb) at (12.9,-2.6) {A, B};
+  \node[bloc=green!12, text width=17mm] (xc) at (12.9,-4.1) {C};
+  \draw[fl] (s1) -- (sen); \draw[fl] (s2.east) -- (sen.west); \draw[fl] (s2) -- (cs); \draw[fl] (l8) -- (lc);
+  \draw[fl] (sen) -- (asen); \draw[fl] (cs) -- (acs); \draw[fl] (lc) -- (alc);
+  \draw[fl] (asen) -- (xa); \draw[fl] (acs) -- (xb); \draw[fl] (alc) -- (xc);
+  % licences (docs/donnees.md)
+  \node[note, anchor=north west, text width=150mm, align=left] at (-1.45,-5.0) {licences : pas de licence publiée (Sen1Floods11), CC0 (CloudSEN12+, 95-Cloud), inconnue (38-Cloud)};
+\end{tikzpicture}

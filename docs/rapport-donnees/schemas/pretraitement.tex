@@ -1,0 +1,17 @@
+% Schéma explicatif : la chaîne de prétraitement que les mesures imposent au chargeur de la phase 2 (T20).
+% Rien de cela n'est encore codé dans le dépôt.
+\begin{tikzpicture}[node distance=4mm and 5mm]
+  \node[bloc=gray!10, text width=24mm] (lire) {Lire la tuile\\[-1pt]{\scriptsize GeoTIFF, bandes\\[-2pt] et masque}};
+  \node[bloc=blue!8, text width=27mm, right=of lire] (inv) {Marquer l'invalide\\[-1pt]{\scriptsize NaN de S1, $-1$,\\[-2pt] remplissage à zéro}};
+  \node[bloc=blue!8, text width=27mm, right=of inv] (norm) {Normaliser\\[-1pt]{\scriptsize par bande, statistiques\\[-2pt] du train seul}};
+  \node[bloc=blue!8, text width=22mm, right=of norm] (aug) {Augmenter\\[-1pt]{\scriptsize train seul}};
+  \node[bloc=orange!15, text width=22mm, right=of aug] (mod) {Tenseur\\ et masque\\[-1pt]{\scriptsize vers le U-Net}};
+  \draw[fl] (lire) -- (inv); \draw[fl] (inv) -- (norm); \draw[fl] (norm) -- (aug); \draw[fl] (aug) -- (mod);
+  % pourquoi chaque étape
+  \node[note, below=3mm of inv, text width=30mm] {masqués dans la perte et les métriques, jamais comptés comme une classe};
+  \node[note, below=3mm of norm, text width=30mm] {val, test et test région gardent les statistiques du train};
+  \node[note, below=3mm of aug, text width=24mm] {rotations, symétries : à choisir en T20};
+  \node[note, above=2mm of lire, text width=26mm] {forme : figure~\ref{fig:echantillon}};
+  \node[note, above=2mm of norm, text width=36mm] {valeurs : tableaux des bandes};
+  \node[note, above=2mm of mod] {§\ref{sec:taches}};
+\end{tikzpicture}

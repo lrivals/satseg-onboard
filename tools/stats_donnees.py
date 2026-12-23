@@ -6,6 +6,8 @@
   1 eau), découpages officiels et catalogue STAC (date, emprise), dans data/raw/sen1floods11/.
 - CloudSEN12+ (mode l1c) : table de métadonnées du format TACO (découpage, type de label, part de chaque classe,
   pays, date, taille du patch), dans data/raw/cloudsen12/cloudsen12_l1c_meta.parquet.
+- 38-Cloud et 95-Cloud (Landsat 8) : patchs et scènes comptés par dossier, patchs non vides d'après les CSV.
+- Formats (bandes, type, taille) lus dans l'en-tête d'un fichier de chaque sorte : forme d'un échantillon.
 Écrit docs/rapport-donnees/chiffres.json et docs/rapport-donnees/figures/*.pdf (agrégats seulement).
 """
 
@@ -141,6 +143,12 @@ def cloudsen12() -> dict:
              high_sans_nuage=float((hi["clear_percentage"] >= 99).mean()),
              high_couvert=float((hi["clear_percentage"] <= 1).mean()),
              zenith=q(df["s2_mean_solar_zenith_angle"]))
+    # Composition moyenne des patchs « high » (tous splits) et sites : un roi_id = un lieu, plusieurs dates
+    r["composition_high"] = {noms[c]: float(hi[c].mean()) for c in classes}
+    sites = hi.groupby("roi_id")["split"].nunique()
+    r["sites_high"] = dict(sites=int(len(sites)), multi_split=int((sites > 1).sum()),
+                           patchs_max=int(hi.groupby("roi_id").size().max()))
+    r["taille_utile"] = int(df.loc[df["taille"] == "509", "real_proj_shape"].astype(int).iloc[0])
     fig, axs = plt.subplots(1, 2, figsize=(6.4, 2.1))
     coul = ["#00b894", "#257de0", "#ee7fac", "#6a4ce2"]  # clair, épais, fin, ombre
     for i, s in enumerate(SPLITS):
@@ -350,6 +358,60 @@ def figure_bandes(stats: dict, bandes: list[str], nom: str, unite: str) -> None:
     plt.close(fig)
 
 
+# ---------------------------------------------------------------- formats des fichiers, 38-Cloud et 95-Cloud
+
+def formats() -> dict:
+    """Bandes, type et taille d'un fichier de chaque sorte (en-tête seulement) : la forme d'un échantillon."""
+    try:
+        import rasterio
+    except ImportError:
+        return {}
+    import warnings
+
+    motifs = {"sen_s1": "sen1floods11/S1Hand/*.tif", "sen_s2": "sen1floods11/S2Hand/*.tif",
+              "sen_lab": "sen1floods11/LabelHand/*.tif", "cs_s2": "cloudsen12/509/*/*/s2l1c.tif",
+              "cs_lab": "cloudsen12/509/*/*/target.tif", "lc_bande": "38-cloud/38-Cloud_training/train_red/*.TIF",
+              "lc_gt": "38-cloud/38-Cloud_training/train_gt/*.TIF"}
+    out = {}
+    for k, m in motifs.items():
+        f = next(iter(sorted(BRUT.glob(m))), None)
+        if f is None:
+            continue
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # 38-Cloud : patchs sans géoréférence
+            with rasterio.open(f) as r:
+                out[k] = dict(bandes=r.count, type=r.dtypes[0], largeur=r.width, hauteur=r.height)
+    return out
+
+
+def lignes_csv(f: Path) -> int:
+    """Lignes de données d'un CSV à une ligne d'en-tête (0 s'il manque)."""
+    return max(len(f.read_text().splitlines()) - 1, 0) if f.is_file() else 0
+
+
+def nb_fichiers(d: Path) -> int:
+    return sum(1 for x in d.iterdir() if x.is_file()) if d.is_dir() else 0
+
+
+def landsat_cloud() -> dict | None:
+    """38-Cloud et complément 95-Cloud (Landsat 8) : patchs et scènes par split, patchs non vides."""
+    a, b = BRUT / "38-cloud", BRUT / "95-cloud"
+    if not a.is_dir():
+        return None
+    tr, te = a / "38-Cloud_training", a / "38-Cloud_test"
+    r = dict(train_patchs=nb_fichiers(tr / "train_red"), train_scenes=nb_fichiers(tr / "Entire_scene_gts"),
+             test_patchs=nb_fichiers(te / "test_red"), test_scenes=nb_fichiers(te / "Entire_scene_gts"),
+             test_gt_patchs=nb_fichiers(te / "test_gt"),
+             train_non_vides=lignes_csv(a / "training_patches_38-cloud_nonempty.csv"))
+    c = b / "95-cloud_training_only_additional_to38-cloud"
+    if c.is_dir():
+        r |= dict(ajout_patchs=nb_fichiers(c / "train_red_additional_to38cloud"),
+                  scenes_train=nb_fichiers(c / "Entire_Scene_gts"),  # 38-Cloud compris
+                  total_patchs=lignes_csv(c / "training_patches_95-cloud.csv"),
+                  total_non_vides=lignes_csv(c / "training_patches_95-cloud_nonempty.csv"))
+    return r
+
+
 # ---------------------------------------------------------------- tableaux LaTeX (docs/rapport-donnees/genere.tex)
 
 def f(v, d: int = 0) -> str:
@@ -411,6 +473,7 @@ def write_tex(ch: dict) -> None:
         out += ["\\newcommand{\\tableCsComposition}{%",
                 *tabular("lrrrr", "Label / ensemble & Clair & Nuage épais & Nuage fin & Ombre", rows), "}"]
     out += write_tex_images(ch)
+    out += write_tex_complements(ch)
     rows = [f"\\texttt{{{n.replace('_', chr(92) + '_')}}} & {f(k)} & {f(t / 1e6, 1)} \\\\" for n, k, t in inventaire()]
     out += ["", "\\newcommand{\\tableInventaire}{%", *tabular("lrr", "Dossier de data/raw & Fichiers & Taille (Mo)", rows), "}"]
     (OUT / "genere.tex").write_text("\n".join(out) + "\n", encoding="utf-8")
@@ -491,6 +554,57 @@ def write_tex_images(ch: dict) -> list[str]:
     return out
 
 
+def write_tex_complements(ch: dict) -> list[str]:
+    """Macros des encadrés du rapport : extrêmes par région, sites, effectifs du découpage, formats, Landsat."""
+    m: dict = {}
+    s = ch.get("sen1floods11")
+    if s:
+        eau = s["eau_par_region"]
+        bas, haut = min(eau, key=eau.get), max(eau, key=eau.get)
+        m |= dict(senEauMinNom=bas, senEauMin=f(100 * eau[bas], 1), senEauMaxNom=haut, senEauMax=f(100 * eau[haut], 1),
+                  senRegionsPartagees=f(sum(all(sp.get(k, 0) > 0 for k in ("train", "val", "test"))
+                                            for sp in s["region_split"].values())))
+    c = ch.get("cloudsen12")
+    if c:
+        comp = c.get("composition_high", {})
+        m |= dict(csClair=f(comp.get("clair", 0)), csEpais=f(comp.get("nuage épais", 0)),
+                  csFin=f(comp.get("nuage fin", 0)), csOmbre=f(comp.get("ombre", 0)),
+                  csHighPetit=f(c["tailles"].get("509", {}).get("high", 0)))
+        if "sites_high" in c:
+            m |= dict(csSites=f(c["sites_high"]["sites"]), csSitesMulti=f(c["sites_high"]["multi_split"]),
+                      csSitePatchsMax=f(c["sites_high"]["patchs_max"]))
+        if c.get("taille_utile"):
+            m |= dict(csTailleUtile=f(c["taille_utile"]))
+    for jeu, pre in (("sen1floods11_region", "sen"), ("cloudsen12_region", "cs")):
+        sp = ch.get("splits", {}).get(jeu)
+        if sp:
+            tot = sum(sp.values())
+            m |= {f"{pre}TrainRegion": f(sp.get("train", 0)), f"{pre}ValRegion": f(sp.get("val", 0)),
+                  f"{pre}TestIdRegion": f(sp.get("test", 0)), f"{pre}TestRegion": f(sp.get("test_region", 0)),
+                  f"{pre}TestRegionPart": f(100 * sp.get("test_region", 0) / tot)}
+    fm = ch.get("formats", {})
+    noms = {"sen_s1": "senSun", "sen_s2": "senSdeux", "sen_lab": "senLab", "cs_s2": "csSdeux", "cs_lab": "csLab",
+            "lc_bande": "lcBande", "lc_gt": "lcGt"}
+    for k, pre in noms.items():
+        if k in fm:
+            m |= {f"{pre}Bandes": f(fm[k]["bandes"]), f"{pre}Type": fm[k]["type"], f"{pre}Taille": f(fm[k]["largeur"])}
+    if "cs_s2" in fm and c and c.get("taille_utile"):
+        t, u = fm["cs_s2"]["largeur"], c["taille_utile"]
+        m |= dict(csRemplissage=f(100 * (1 - u * u / (t * t)), 1))
+    out = ["", "% Macros des encadrés (write_tex_complements)", "\\newif\\iflandsat",
+           f"\\landsat{'true' if ch.get('landsat_cloud') else 'false'}"]
+    lc = ch.get("landsat_cloud")
+    if lc:
+        m |= dict(lcTrainPatchs=f(lc["train_patchs"]), lcTrainScenes=f(lc["train_scenes"]),
+                  lcTestPatchs=f(lc["test_patchs"]), lcTestScenes=f(lc["test_scenes"]),
+                  lcTestGtPatchs=f(lc["test_gt_patchs"]), lcNonVides=f(lc["train_non_vides"]),
+                  lcVidesPart=f(100 * (1 - lc["train_non_vides"] / max(lc["train_patchs"], 1))),
+                  ncAjoutPatchs=f(lc.get("ajout_patchs", 0)), ncScenesTrain=f(lc.get("scenes_train", 0)),
+                  ncTotalPatchs=f(lc.get("total_patchs", 0)), ncNonVides=f(lc.get("total_non_vides", 0)),
+                  ncVidesPart=f(100 * (1 - lc.get("total_non_vides", 0) / max(lc.get("total_patchs", 0), 1))))
+    return out + [f"\\newcommand{{\\{k}}}{{{esc(str(v))}}}" for k, v in m.items()]
+
+
 def main() -> int:
     FIG.mkdir(parents=True, exist_ok=True)
     ch = {}
@@ -499,6 +613,10 @@ def main() -> int:
     if (BRUT / "cloudsen12" / "cloudsen12_l1c_meta.parquet").is_file():
         ch["cloudsen12"] = cloudsen12()
     ch["splits"] = splits_disponibles()
+    ch["formats"] = formats()
+    lc = landsat_cloud()
+    if lc:
+        ch["landsat_cloud"] = lc
     try:  # images (T14) : seulement si rasterio est là et les images téléchargées
         s = sen1floods11_images()
         if s:

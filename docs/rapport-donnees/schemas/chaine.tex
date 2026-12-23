@@ -1,0 +1,20 @@
+% Schéma explicatif : la chaîne des données au modèle embarqué, et les sections qui en traitent chaque maillon.
+\begin{tikzpicture}[node distance=4mm and 5mm]
+  \node[bloc=gray!10, text width=22mm] (jeux) {Jeux bruts\\[-1pt]{\scriptsize images, masques,\\[-2pt] métadonnées}};
+  \node[bloc=blue!8, text width=22mm, right=of jeux] (dec) {Découpage\\[-1pt]{\scriptsize train, val, test,\\[-2pt] test région}};
+  \node[bloc=blue!8, text width=22mm, right=of dec] (pre) {Prétraitement\\[-1pt]{\scriptsize invalides,\\[-2pt] normalisation}};
+  \node[bloc=orange!15, text width=22mm, right=of pre] (mod) {Modèle\\[-1pt]{\scriptsize U-Net compact,\\[-2pt] FP32 puis entier}};
+  \node[bloc=green!12, text width=22mm, right=of mod] (eva) {Évaluation\\[-1pt]{\scriptsize qualité, calibration,\\[-2pt] erreurs signalées}};
+  \draw[fl] (jeux) -- (dec); \draw[fl] (dec) -- (pre); \draw[fl] (pre) -- (mod); \draw[fl] (mod) -- (eva);
+  \node[bloc=red!8, text width=30mm, minimum height=7mm, below=9mm of mod] (kv) {KV260 (FPGA)\\[-1pt]{\scriptsize phase 4, pas encore}};
+  \draw[fl, dashed] (mod) -- node[note, right] {synthèse} (kv);
+  % renvois aux sections
+  \node[note, above=2mm of jeux, text width=26mm] {§\ref{sec:senfl}, §\ref{sec:cloudsen}, §\ref{sec:landsat}};
+  \node[note, above=2mm of dec] {§\ref{sec:splits}};
+  \node[note, above=2mm of pre] {§\ref{sec:pretraitement}};
+  \node[note, above=2mm of mod] {§\ref{sec:taches}};
+  \node[note, above=2mm of eva, text width=26mm] {§\ref{sec:splits}, §\ref{sec:taches}};
+  % ce que le rapport mesure
+  \draw[decorate, decoration={brace, mirror, amplitude=4pt}, thick, black!50]
+    ([yshift=-2mm]jeux.south west) -- node[note, below=4pt, text width=50mm] {mesuré par ce rapport} ([yshift=-2mm]pre.south east);
+\end{tikzpicture}

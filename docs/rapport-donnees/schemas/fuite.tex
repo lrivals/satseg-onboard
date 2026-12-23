@@ -1,0 +1,34 @@
+% Schéma explicatif, sans données réelles : fuite par tuiles voisines quand on tire les tuiles d'une scène au hasard.
+\begin{tikzpicture}[t/.style={draw=white, line width=0.6pt, minimum size=5mm, inner sep=0pt}]
+  % ---- tirage au hasard des puces d'une scène
+  \node[font=\small\bfseries, anchor=west] at (-0.25,0.55) {Tuiles d'une scène tirées au hasard};
+  \foreach \l [count=\j from 0] in {
+      {r,r,v,r,e,r},{r,e,r,r,r,v},{v,r,r,e,r,r},{r,r,v,r,r,e}} {
+    \foreach \c [count=\i from 0] in \l {
+      \if\c r \def\col{ctrain}\fi
+      \if\c v \def\col{cval}\fi
+      \if\c e \def\col{ctest}\fi
+      \node[t, fill=\col] at ({\i*0.5},{-\j*0.5}) {};
+    }}
+  \draw[red!60!black, thick, rounded corners=1pt] (0.75,-0.25) rectangle (2.25,-1.75);
+  \node[note, anchor=north west, text width=58mm, align=left] at (-0.25,-1.85)
+    {la tuile de test (vert) encadrée touche des tuiles d'entraînement (bleu) : même date, même sol, mêmes nuages ; le score de test est optimiste};
+  % ---- une région entière tenue à l'écart
+  \begin{scope}[xshift=7.8cm]
+  \node[font=\small\bfseries, anchor=west] at (-0.25,0.55) {Une région entière tenue à l'écart};
+  \foreach \i in {0,...,3} \foreach \j in {0,...,3}
+    \node[t, fill=ctrain] at ({\i*0.5},{-\j*0.5}) {};
+  \foreach \i in {0,...,3} \foreach \j in {0,...,3}
+    \node[t, fill=ctenu] at ({2.6+\i*0.5},{-\j*0.5}) {};
+  \node[note, text width=22mm] at (0.75,-2.1) {entraînement};
+  \node[note, text width=22mm] at (3.35,-2.1) {test région};
+  \node[note, anchor=north west, text width=58mm, align=left] at (-0.25,-2.55)
+    {aucune tuile de test n'a de voisine en entraînement : on mesure le passage à une autre région};
+  \end{scope}
+  % légende
+  \begin{scope}[yshift=-3.9cm]
+    \foreach \c/\n [count=\k from 0] in {ctrain/train, cval/val, ctest/test, ctenu/test région} {
+      \node[t, fill=\c, minimum size=3mm] at ({\k*2.6},0) {};
+      \node[font=\scriptsize, anchor=west] at ({\k*2.6+0.2},0) {\n};}
+  \end{scope}
+\end{tikzpicture}
