@@ -1,0 +1,206 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{graphicx,booktabs,xcolor,microtype,float,caption,array}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}
+\graphicspath{{figures/}}
+\input{genere}
+
+\title{Segmentation satellite embarquée\\[0.3em]\large Les données candidates et les tâches visées}
+\author{Statistiques produites par \texttt{tools/stats\_donnees.py}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Le projet étudie la segmentation d'images satellite à bord, sur FPGA, autour de trois questions : tenir dans un budget
+matériel de quelques watts, résister au changement de capteur ou de région, et savoir quand la prédiction est fausse.
+Aucun jeu n'est encore choisi (décision T02). Ce rapport mesure les deux candidats de l'axe principal (A) à partir de
+leurs étiquettes et métadonnées publiques, sans télécharger les images : Sen1Floods11 (masques d'eau) et
+CloudSEN12+ (nuages). Il relie ce qu'on y voit aux tâches du plan. Il se régénère seul quand un jeu arrive dans
+\texttt{data/raw/}.
+\end{abstract}
+
+\section{Les axes et leurs données}
+
+\begin{table}[H]
+\centering\small
+{%
+\begin{tabular}{@{}P{4.2cm}P{6.8cm}P{4.6cm}@{}}
+\toprule
+Axe & Question & Données prévues \\
+\midrule
+A. Segmentation qui signale ses erreurs & la quantification dégrade-t-elle la détection d'erreurs plus vite que le mIoU ? & Sen1Floods11 puis CloudSEN12+ \\
+B. Distillation vers un modèle entier & un petit CNN INT8/INT4 garde-t-il la robustesse d'un grand modèle ? & mêmes jeux que A, WorldFloods \\
+C. Nouveau capteur & combien d'images annotées si seule la tête est réentraînée ? & Sentinel-2 vers Landsat (38/95-Cloud), S2 dégradé \\
+D. Occupation du sol (FLAIR) & que vaut un modèle de fondation face à U-Net ? & FLAIR, PASTIS \\
+\bottomrule
+\end{tabular}}
+\caption{Les quatre axes du cadrage. A est prioritaire ; B et C réutilisent ses modèles et ses données.}
+\end{table}
+
+Le protocole de A impose trois choses aux données : une \textbf{région entière tenue à l'écart} pour le test (décalage
+de région), des \textbf{étiquettes fiables au pixel} (on mesure la détection d'erreurs pixel par pixel) et une taille
+qui permette d'entraîner des U-Net compacts et des ensembles en INT8 et INT4 sans GPU dédié.
+
+\section{Sen1Floods11 : masques d'eau}
+
+\ifsenfl
+Sentinel-1 (radar) et Sentinel-2 (optique) sur 11 inondations, en puces de $512\times512$ pixels à 10\,m. Le
+sous-ensemble annoté à la main compte \senPuces{} puces de \senRegions{} régions, avec trois valeurs : $-1$ sans
+étiquette (nuage, bord), 0 sec, 1 eau. Les statistiques ci-dessous viennent des \senPuces{} masques, des découpages
+officiels et du catalogue STAC (2,5\,Mo en tout).
+
+\begin{table}[H]
+\centering\small
+\tableSenRegions
+\caption{Puces par région et par découpage officiel ; chaque région correspond à une seule date d'inondation.
+Eau : part de l'eau parmi les pixels étiquetés.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{sen1floods11_regions.pdf}
+\caption{Sen1Floods11 : puces par région et découpage (Bolivie en gris), et part d'eau par région.}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\tableSenPixels
+\caption{Part des pixels, moyenne sur les puces (\%). Dernière colonne : eau parmi les pixels étiquetés.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{sen1floods11_eau.pdf}
+\caption{Eau par puce (à gauche) et part de pixels sans étiquette par puce (à droite).}
+\end{figure}
+
+Ce que les chiffres imposent :
+\begin{itemize}
+\item \textbf{le découpage officiel ne tient pas de région à l'écart} : chacune des dix régions est à la fois en
+  train, val et test. Seule la Bolivie (\senBolivie{} puces) est hors entraînement. Pour l'axe A, il faudra un
+  découpage par région maison (validation croisée en laissant une région de côté, 10 ou 11 plis), car \senBolivie{}
+  puces ne suffisent pas à classer des méthodes d'incertitude ;
+\item \textbf{l'eau est rare} : \senEauTous{}\,\% des pixels étiquetés, \senEauMed{}\,\% sur la puce médiane, et
+  \senSansEau{} puces sans eau du tout. La mIoU de la classe eau et la détection d'erreurs seront dominées par
+  quelques puces très inondées : à rapporter au pixel et à l'image ;
+\item \textbf{la prévalence varie} d'une région à l'autre (de 4,6\,\% aux USA à 24\,\% au Mékong) et d'un découpage à
+  l'autre (\senEauTrain{}\,\% en train, \senEauTest{}\,\% en test, \senEauBol{}\,\% en Bolivie) : c'est une dérive de
+  prévalence, à séparer de la dérive d'apparence quand on lit la calibration ;
+\item \textbf{\senNodataTous{}\,\% des pixels sont sans étiquette}, et \senNodataSup{} puces le sont à plus de moitié :
+  les pertes et les métriques devront masquer la valeur $-1$.
+\end{itemize}
+\else
+Étiquettes pas encore téléchargées.
+\fi
+
+\section{CloudSEN12+ : nuages et ombres}
+
+\ifcloudsen
+Patchs Sentinel-2 (L1C et L2A) du monde entier, quatre classes : clair, nuage épais, nuage fin, ombre de nuage.
+Licence CC0. Les statistiques viennent de la table de métadonnées du format TACO, lue à distance (5\,Mo), sans les
+images : \csPatchs{} patchs dans \csPays{} pays.
+
+\begin{table}[H]
+\centering\small
+\tableCsSplits
+\caption{Patchs par type d'étiquette et par découpage officiel. \emph{high} : masque dense relu par un expert ;
+\emph{scribble} : quelques traits ; \emph{nolabel} : sans étiquette.}
+\end{table}
+
+\begin{table}[H]
+\centering\small
+\tableCsComposition
+\caption{Part moyenne de chaque classe dans les patchs étiquetés (\%), selon la table de métadonnées.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{cloudsen12_classes.pdf}\\
+\includegraphics[width=0.5\linewidth]{cloudsen12_zones.pdf}
+\caption{CloudSEN12+ : composition des patchs \emph{high} par découpage et part de ciel clair par patch (en haut) ;
+patchs par continent (en bas).}
+\end{figure}
+
+Ce que les chiffres imposent :
+\begin{itemize}
+\item \textbf{seuls \csHigh{} patchs ont un masque dense} (\csHighTest{} en test), dont \csGrand{} grands patchs de
+  $2000\times2000$ ; \csNolabelPart{}\,\% des patchs n'ont pas d'étiquette. Le jeu \og 10\,000 patchs\fg{} du cadrage
+  correspond aux patchs \emph{high} de $509\times509$ ;
+\item \textbf{les classes sont moins déséquilibrées que l'eau} : environ 55\,\% de clair, 27\,\% de nuage épais,
+  9\,\% de nuage fin et 9\,\% d'ombre, avec la même composition dans les trois découpages. \csSansNuage{}\,\% des
+  patchs \emph{high} sont presque entièrement clairs et \csCouvert{}\,\% presque entièrement couverts ;
+\item \textbf{le découpage officiel est stratifié, pas géographique} : comme pour Sen1Floods11, tenir une région à
+  l'écart demandera un découpage maison (par zone Equi7Grid, c'est-à-dire par continent) ;
+\item \textbf{la classe \og nuage fin\fg} est la plus ambiguë à annoter et la plus rare : c'est là qu'on attend les
+  erreurs, et donc l'intérêt d'un score d'incertitude.
+\end{itemize}
+\else
+Métadonnées pas encore téléchargées.
+\fi
+
+\section{Comparaison pour la décision T02}
+
+\begin{table}[H]
+\centering\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lll@{}}
+\toprule
+Critère & Sen1Floods11 & CloudSEN12+ \\
+\midrule
+Taille annotée & 446 puces $512\times512$ & 10\,847 patchs denses (dont 847 de $2000\times2000$) \\
+Classes & 2 (eau rare, environ 11\,\%) & 4 (clair, nuage épais, nuage fin, ombre) \\
+Région tenue à l'écart & Bolivie seule (15 puces), sinon découpage maison & aucune, découpage maison par continent \\
+Capteurs & Sentinel-1 et Sentinel-2 & Sentinel-2 (L1C, L2A), extras : MNT, S1, masques tiers \\
+Volume à télécharger & quelques Go & centaines de Go (on peut lire des patchs à distance) \\
+Entraînement sur CPU & oui & pour un sous-ensemble \\
+Référence embarquée publiée & pas sur FPGA dans la revue (WorldFloods sur Jetson) & portages de U-Net de nuages sur FPGA (Kněžík 2025) \\
+\bottomrule
+\end{tabular}}
+\caption{Ce que les statistiques ajoutent au choix du jeu de départ.}
+\end{table}
+
+Les mesures confirment la recommandation du cadrage, \textbf{Sen1Floods11 pour démarrer}, avec une précision :
+l'axe A ne pourra pas reprendre le découpage officiel. La première tâche de données (T13) devient un découpage par
+région en plis, vérifié par un test qui refuse une région présente dans deux ensembles d'un même pli.
+CloudSEN12+ reste le jeu de comparaison, lu par patchs à distance plutôt que téléchargé en entier.
+
+\section{Tâches visées}
+
+\begin{enumerate}
+\item \textbf{Phase 1} (après T01 à T06) : télécharger les images de Sen1Floods11 (T12) ; découpage par région en
+  plis (T13) ; statistiques des bandes S1 et S2 (T14, complète ce rapport) ; archives Drive et notebook Colab si
+  T03 le prévoit (T15).
+\item \textbf{Phase 2} : U-Net compact sans attention en FP32, mIoU sur la région tenue à l'écart (T20) ; métriques
+  communes, détection d'erreurs au pixel et à l'image (T21) ; scores d'incertitude sans réentraînement, puis
+  méthodes entraînées et ensemble de 5 (T22 à T24).
+\item \textbf{Phases 3 et 4} : QAT INT8 et INT4, classement des méthodes par précision et critère d'arrêt (T30 à
+  T33) ; mesure sur carte (T40 et suivantes).
+\item \textbf{Axes B à D} : distillation sur les mêmes plis ; Landsat (38/95-Cloud) pour le nouveau capteur ; FLAIR
+  pour le banc des modèles de fondation.
+\end{enumerate}
+
+\section*{Annexe : inventaire de data/raw}
+
+Un jeu qui arrive dans \texttt{data/raw/} apparaît ici même s'il n'a pas encore d'analyse dédiée.
+
+\begin{table}[H]
+\centering\small
+\tableInventaire
+\end{table}
+
+\section*{Sources}
+
+Sen1Floods11 : Bonafilia et al., CVPR Workshops 2020, seau public \texttt{gs://sen1floods11}. CloudSEN12+ :
+Aybar et al., Data in Brief 56 (2024), CC0, \url{https://huggingface.co/datasets/tacofoundation/cloudsen12}.
+
+\end{document}

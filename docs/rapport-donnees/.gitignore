@@ -1,0 +1,8 @@
+# Sorties régénérées à chaque arrivée de données (statistiques, puis pdflatex) : hors suivi
+genere.tex
+chiffres.json
+figures/
+*.pdf
+*.aux
+*.log
+*.out
