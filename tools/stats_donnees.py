@@ -7,6 +7,7 @@
 - CloudSEN12+ (mode l1c) : table de métadonnées du format TACO (découpage, type de label, part de chaque classe,
   pays, date, taille du patch), dans data/raw/cloudsen12/cloudsen12_l1c_meta.parquet.
 - 38-Cloud et 95-Cloud (Landsat 8) : patchs et scènes comptés par dossier, patchs non vides d'après les CSV.
+- Groupes indépendants par split (sites de CloudSEN12+, régions de Sen1Floods11), lus dans data/splits/.
 - Formats (bandes, type, taille) lus dans l'en-tête d'un fichier de chaque sorte : forme d'un échantillon.
 Écrit docs/rapport-donnees/chiffres.json et docs/rapport-donnees/figures/*.pdf (agrégats seulement).
 """
@@ -492,6 +493,23 @@ def splits_disponibles() -> dict:
     return out
 
 
+def groupes_splits() -> dict:
+    """Groupes indépendants par split : sites (ROI) pour CloudSEN12+, régions (événements) pour Sen1Floods11.
+
+    Plusieurs tuiles d'un même site ou d'un même événement ne sont pas des tirages indépendants : ce nombre borne
+    la taille utile d'un intervalle de confiance (bootstrap par groupe) et d'un jeu de calibration.
+    """
+    out = {}
+    for fch in sorted(SPLITS_DIR.glob("*.csv")) if SPLITS_DIR.is_dir() else []:
+        d = pd.read_csv(fch)
+        d["groupe"] = d["id"].str.split("__").str[0] if fch.stem.startswith("cloudsen12") else d["region"]
+        taille = d.groupby(["split", "groupe"]).size()
+        out[fch.stem] = dict(groupes={s: int(v) for s, v in d.groupby("split")["groupe"].nunique().items()},
+                             tuiles_par_groupe_max={s: int(v) for s, v in taille.groupby("split").max().items()},
+                             groupes_multi_split=int(d.groupby("groupe")["split"].nunique().gt(1).sum()))
+    return out
+
+
 def table_bandes(st: dict, bandes: list[str], d: int) -> list[str]:
     ordre = [s for s in ORDRE_SPLITS if s in st]
     rows = []
@@ -613,6 +631,7 @@ def main() -> int:
     if (BRUT / "cloudsen12" / "cloudsen12_l1c_meta.parquet").is_file():
         ch["cloudsen12"] = cloudsen12()
     ch["splits"] = splits_disponibles()
+    ch["groupes_splits"] = groupes_splits()
     ch["formats"] = formats()
     lc = landsat_cloud()
     if lc:
