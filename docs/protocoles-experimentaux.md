@@ -25,7 +25,7 @@ une ligne à chaque point.
 
 1. **Les segmenteurs quantifiés mesurés sur carte ne rapportent que l'exactitude et le débit**, jamais la
    calibration ni la détection d'erreurs (Nurzhakyp 2026, *On-Board Cloud Segmentation on Xilinx ZCU102* ;
-   Kněžík 2025, *Fast-SEnSeI*, arXiv:2509.20991 ; Cratere 2025). La revue de Léonard 2025 (*FPGA-Enabled Machine
+   Kněžík 2025, *Fast-SEnSeI*, arXiv:2509.20991 ; Cratere 2025). La revue de C. Léonard et al. 2025 (*FPGA-Enabled Machine
    Learning Applications in Earth Observation*, arXiv:2506.03938) ne recense qu'une étude d'incertitude sur FPGA,
    Myojin 2020, non lue.
    → **A1** (détection d'erreurs d'un segmenteur quantifié sur carte) et **A4** (coût matériel de l'incertitude).
