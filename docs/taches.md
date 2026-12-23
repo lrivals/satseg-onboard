@@ -30,6 +30,13 @@ Protocoles, critères d'arrêt fixés avant mesure et lots d'implémentation : [
 | T13 | ✅ Split par région pour chacun des deux jeux : une région entière tenue à l'écart pour le test, avec un test qui refuse une tuile présente dans deux splits | @ia | S |
 | T14 | ✅ Statistiques des deux jeux (images de CloudSEN12+ comptées par le cron à leur arrivée) : bandes, classes, déséquilibre, tuiles sans label (compléter `tools/stats_donnees.py` et `docs/rapport-donnees/`) | @ia | S |
 | T15 | ✅ Archives Drive des jeux (skill drive-data-archives ; Sen1Floods11 envoyé, CloudSEN12+ après T12b) et gabarit de notebook Colab avec reprise | @ia | M |
+| T10 | Lire licences et accès de Sen1Floods11, CloudSEN12+, 95-Cloud, WorldFloods, FLAIR, PASTIS ; noter dans `docs/donnees.md` | @ia | M |
+| T11 | Environnement Python (PyTorch, Brevitas, rasterio, torchgeo) aux versions figées | @ia | S |
+| T12 | Télécharger Sen1Floods11 (images et masques) dans `data/raw/` | @ia | M |
+| T12b | Télécharger CloudSEN12+ dans `data/raw/` | @ia | M |
+| T13 | Split par région pour chacun des deux jeux : une région entière tenue à l'écart pour le test, avec un test qui refuse une tuile présente dans deux splits | @ia | S |
+| T14 | Statistiques des deux jeux : bandes, classes, déséquilibre, tuiles sans label (compléter `tools/stats_donnees.py` et `docs/rapport-donnees/`) | @ia | S |
+| T15 | Archives Drive des jeux (skill drive-data-archives) et gabarit de notebook Colab avec reprise, si T03 le prévoit | @ia | M |
 | T16 | Relire le pipeline de données et le split | @toi | S |
 
 ## Phase 2 — Axe A en FP32
