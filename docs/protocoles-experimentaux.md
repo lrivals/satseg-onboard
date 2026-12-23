@@ -143,7 +143,7 @@ Le compte des groupes indépendants par split (sites, régions) a été ajouté 
 1. **Sen1Floods11 ne peut pas porter seul une conclusion sur le décalage.** Le test hors région repose sur
    2 événements, dont un de 67 puces. Un intervalle de confiance calculé par puce surestimerait la précision. Les
    résultats hors région de Sen1Floods11 se donnent donc par événement, comme illustration. La conclusion de
-   l'axe A (critère T33) se juge sur CloudSEN12+, avec 125 sites hors région (décision 1).
+   l'axe A (critère T33) se juge sur CloudSEN12+, avec 125 sites hors région (décision 1, prise le 23/12).
 2. **Le test « dans la distribution » de Sen1Floods11 mesure de l'interpolation.** Il partage ses événements avec
    le train. Il ne se présente jamais comme une mesure de généralisation.
 3. **Intervalles par groupe.** Tout intervalle de confiance se calcule par bootstrap sur les groupes indépendants
@@ -164,9 +164,12 @@ Le compte des groupes indépendants par split (sites, régions) a été ajouté 
    - Il faut ramener les deux capteurs à une même radiométrie (réflectance TOA si les métadonnées des scènes le
      permettent).
    - Il faut recomposer les scènes de test de 38-Cloud.
-9. **Le professeur Prithvi publié pour Sen1Floods11 a probablement vu le Paraguay.** S'il a été affiné sur le
-   split officiel, ce qu'il faut vérifier sur la fiche du modèle, son train contient des puces du Paraguay. Pour P5, soit on n'évalue que sur la Bolivie, soit on réaffine le
-   professeur sur notre train par région.
+9. **Le professeur Prithvi publié pour Sen1Floods11 a vu le Paraguay** (vérifié le 23/12). La fiche du modèle
+   (`ibm-nasa-geospatial/Prithvi-EO-1.0-100M-sen1floods11`) donne ses scores sur le test du split officiel, et ne
+   tient à part que la Bolivie (« unseen, holdout flood event in Bolivia »). Or le split officiel range 39 puces du
+   Paraguay en train, 14 en val et 14 en test (`data/splits/sen1floods11_officiel.csv`). Pour P5, deux choix : soit
+   on n'évalue que sur la Bolivie (15 puces, un seul événement), soit on réaffine le professeur sur notre train par
+   région. Le second est préférable si P5 a lieu.
 
 ## 4. Protocoles expérimentaux
 
@@ -242,7 +245,7 @@ CloudSEN12+ (estimation de ce plan).
 - **Lacunes visées.** A1 et A3 en émulation, A5 pour le décalage de région.
 - **Jeux et découpage.**
   - Sen1Floods11 S2 en 13 bandes, split par région, pour la mise au point.
-  - CloudSEN12+, split par région, pour la conclusion, en 4 bandes si la décision 3 est prise.
+  - CloudSEN12+, split par région, pour la conclusion, en 4 bandes (décision 3, prise le 23/12).
   - Une passe FP32 supplémentaire sur le split officiel de Sen1Floods11, seulement pour se comparer à la
     littérature.
 - **Références.**
@@ -261,7 +264,7 @@ CloudSEN12+ (estimation de ce plan).
   - À l'échelle de la tuile : corrélation de Spearman entre score moyen et taux d'erreur, et AUROC de « tuile
     mauvaise » (définition de P2).
   - Coût en paramètres et en opérations.
-- **Critère fixé avant la mesure (critère T33 proposé, décision 2).**
+- **Critère fixé avant la mesure (critère T33, décision 2, prise le 23/12).**
   - Le classement se fait par E-AURC au pixel, sur le test hors région de CloudSEN12+, en moyenne sur les graines,
     pour les 7 méthodes.
   - « Le classement change » si deux conditions tiennent à la fois :
@@ -305,7 +308,7 @@ CloudSEN12+ (estimation de ce plan).
 - **Lacunes visées.** A5, C2 (causes du décalage de capteur) et le manque d'un jeu à double décalage (section jeux
   de l'état de l'art).
 - **Jeux et découpage.**
-  - Entraînement : les modèles CloudSEN12+ de P1, en 4 bandes communes (décision 3). Sinon, il faut réentraîner.
+  - Entraînement : les modèles CloudSEN12+ de P1, en 4 bandes communes (décision 3, prise le 23/12).
   - Test : les 95 scènes de 38-Cloud et 95-Cloud. Aucune n'a servi à l'entraînement : les 75 scènes de train de
     95-Cloud deviennent elles aussi du test.
   - Contrôle de résolution : le test de CloudSEN12+ dégradé à 30 m, en inférence seulement. Il isole la résolution
@@ -408,7 +411,7 @@ par Colab.
 
 | Lot | Contenu | Réutiliser d'abord | Créer | Tests | Fin quand | Taille, qui | Dépend de |
 |---|---|---|---|---|---|---|---|
-| L0 | Reprendre T12b (CloudSEN12+), puis l'archiver sur le Drive et vérifier les stats | `tools/telecharger.py` (reprise), `tools/get_datasets.sh push`, `tools/stats_donnees.py` | — | `pytest` existant | 10 847 patchs présents ; stats régénérées ; archive sur le Drive | S, @ia | — |
+| L0 | **En attente du feu vert du responsable (23/12) :** reprendre T12b (CloudSEN12+), puis l'archiver sur le Drive et vérifier les stats | `tools/telecharger.py` (reprise), `tools/get_datasets.sh push`, `tools/stats_donnees.py` | — | `pytest` existant | 10 847 patchs présents ; stats régénérées ; archive sur le Drive | S, @ia | — |
 | L1 | Chargeurs Sen1Floods11 et CloudSEN12+ : bandes, normalisation calculée sur le train seul, masques des pixels sans label et du remplissage | `satseg.data.splits` (`Tuile`, `verifier_disjoint`), percentiles du train dans les stats | `satseg/data/jeux.py` | une tuile hors split est refusée ; masques corrects ; normalisation sans val ni test | tests verts et une époque chronométrée (recale tous les coûts de ce plan) | M, @ia | L0 pour CloudSEN12+ |
 | L2 | Métriques communes (T21) : mIoU, ECE, AUROC, AURC, E-AURC, risque-couverture, métriques de tuile, bootstrap par groupe, histogrammes par tuile, CRC | `scikit-learn` (ROC) | `satseg/metriques.py`, `satseg/conforme.py` | cas synthétiques à valeur connue : détecteur parfait (E-AURC = 0), modèle calibré (ECE ≈ 0), CRC qui tient α sur des données échangeables | tests verts | M, @ia | — |
 | L3 | U-Net compact FP32 (T20) et boucle d'entraînement à graine fixée | `satseg.reprise` (reprise), `satseg.drive_data` (Colab) | `satseg/modeles/unet.py`, `satseg/entrainer.py` | formes ; liste blanche des opérations compatibles FINN ; reprise | IoU eau > 68,3 % sur le test officiel ; chiffres hors région par événement ; tâche de calcul notée | M, @ia | L1, L2 |
@@ -417,7 +420,7 @@ par Colab.
 | L6 | QAT INT8 et INT4 avec Brevitas (T30) ; tableaux par précision (T31) | L3 à L5, Brevitas 0.13.4 | `satseg/quantif.py` | forme des quantificateurs compatible FINN ; INT4 dans les 10 points de mIoU | tableaux T31 | L, @ia | L5 |
 | L7 | P2, prédiction conforme | L2 (`conforme.py`), sorties de L4 et L6 | `tools/p2_conforme.py` | contrôle (i) de P2 sur les sorties FP32 | tableau de risque par précision et par test | S, @ia | L4 (FP32), puis L6 |
 | L8 | Critère T32 (règle de P1) et note `docs/resultats-a.md`, puis **arrêt** | L2, L6, L7 | la note | — | note écrite ; T33 posée au responsable | S, @ia | L6, L7, décision 2 |
-| L9 | P3 : chargeur Landsat, classes, radiométrie, recomposition des scènes, inférence | L1, L2, modèles CloudSEN12+ | `satseg/data/landsat.py` | scène recomposée identique à la vérité de 38-Cloud ; correspondance des bandes | tableau P3 | M, @ia | décision 3 ; L6 |
+| L9 | P3 : chargeur Landsat, classes, radiométrie, recomposition des scènes, inférence | L1, L2, modèles CloudSEN12+ | `satseg/data/landsat.py` | scène recomposée identique à la vérité de 38-Cloud ; correspondance des bandes | tableau P3 | M, @ia | L6 |
 | L10 | P4 sur carte | `docs/environnement.md` (conteneurs FINN, Vitis AI) | flots de génération | sortie QONNX égale à la sortie PyTorch | tableaux P4 | L, @attente(KV260) | T33 (@toi), carte |
 | L11 | P5, distillation | L3 à L6 | professeur sur Colab | — | tableau P5 | L, @ia | T33 (@toi) si B |
 
@@ -425,9 +428,12 @@ L2 ne dépend que de lui-même : il peut démarrer pendant L0, en parallèle de 
 
 ## 6. Décisions pour le responsable du projet
 
+**Les trois décisions ont été prises le 23/12 : CloudSEN12+, règle (a) et 4 bandes.** Le lot L0 (reprise du
+téléchargement) attend le feu vert du responsable. L1 (partie Sen1Floods11) et L2 peuvent démarrer.
+
 1. **Sur quel jeu juger le critère d'arrêt de l'axe A (T33) ?**
    - Options : CloudSEN12+ seul ; Sen1Floods11 seul ; les deux.
-   - Recommandation : **CloudSEN12+**, avec Sen1Floods11 pour la mise au point. Le test hors région de Sen1Floods11
+   - **Décidé le 23/12 : CloudSEN12+**, avec Sen1Floods11 pour la mise au point. Le test hors région de Sen1Floods11
      ne compte que 2 événements (Bolivie et Paraguay), trop peu pour un intervalle de confiance. Celui de
      CloudSEN12+ compte 125 sites.
 2. **Quelle règle dit que « le classement des méthodes change » entre FP32 et INT4 ?** Le cadrage la pose sans la
@@ -437,12 +443,9 @@ L2 ne dépend que de lui-même : il peut démarrer pendant L0, en parallèle de 
        inversion nette ;
      - (b) une seule inversion nette suffit ;
      - (c) une autre règle.
-   - Recommandation : **(a)**, fixée avant toute mesure.
+   - **Décidé le 23/12 : (a)**, fixée avant toute mesure.
 3. **CloudSEN12+ en 4 bandes (bleu, vert, rouge, proche infrarouge) ou en 13 ?**
    - En 4 bandes, les mêmes modèles servent au test sur Landsat 8 (P3) sans réentraînement, et l'entrée est plus
      légère pour la carte. Cela coûte de l'ordre d'un point de mIoU dans le réglage de Kněžík 2025 (Table II,
      Sentinel-2 seul : 64,98 en RGB + PIR contre 66,24 avec toutes les bandes), qui n'est pas le nôtre.
-   - Recommandation : **4 bandes**.
-
-Sans réponse, les lots L0 à L7 avancent : ils ne dépendent d'aucune de ces décisions, sauf L1 pour la décision 3.
-L1 prépare alors les deux variantes de bandes.
+   - **Décidé le 23/12 : 4 bandes**.
