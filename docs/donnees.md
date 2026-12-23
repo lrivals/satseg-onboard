@@ -331,9 +331,9 @@ Par `tools/telecharger.py` (reprise, taille et MD5 vérifiés quand la source le
 | Jeu | Contenu local | Taille | État |
 |---|---|---|---|
 | Sen1Floods11 v1.1 | sous-ensemble annoté à la main : 446 puces × `S1Hand`, `S2Hand`, `LabelHand`, `JRCWaterHand`, `S1OtsuLabelHand`, et les 4 CSV de `splits/flood_handlabeled` | 1,7 Go | complet (22/12/2026) |
-| CloudSEN12+ v1.1 (L1C) | patchs `high` : 10 000 de 509×509 et 847 de 2000×2000 (image 13 bandes L1C + masque) | ~30 Go estimés | en file (tâche de calcul différée) |
+| CloudSEN12+ v1.1 (L1C) | patchs `high` : 10 000 de 509×509 et 847 de 2000×2000 (image 13 bandes L1C + masque) | ~30 Go estimés | partiel : téléchargement interrompu vers 5 990 patchs de 509×509 sur 10 847 (23/12/2026), reprise possible |
 | 38-Cloud | `data/raw/38-cloud/` : 8 400 patchs d'entraînement (18 scènes) et 9 201 de test (20 scènes), bandes rouge, vert, bleu, PIR et masques, scènes entières, métadonnées | 17 Go | complet (22/12/2026, zip Kaggle téléchargé à la main) |
-| 95-Cloud (complément) | `data/raw/95-cloud/` : 26 301 patchs d'entraînement ajoutés (75 scènes) ; avec 38-Cloud, 34 701 patchs et le test de 38-Cloud | 18 Go | complet (22/12/2026, zip Kaggle téléchargé à la main) |
+| 95-Cloud (complément) | `data/raw/95-cloud/` : 26 301 patchs d'entraînement ajoutés, venus de 60 scènes : les 57 nouvelles et 3 de 38-Cloud (un patch chacune, absent de 38-Cloud) ; avec 38-Cloud, 34 701 patchs sur 75 scènes de train, et le test de 38-Cloud | 18 Go | complet (22/12/2026, zip Kaggle téléchargé à la main) |
 
 **Pourquoi un sous-ensemble de CloudSEN12+.** Le mode L1C complet pèse 95 Go (cinq fichiers `.taco` sur Hugging
 Face) et tiendrait sur le disque, mais 49 400 de ses 50 247 patchs portent des étiquettes `scribble` (quelques
@@ -346,6 +346,26 @@ ajoute les autres types d'étiquettes si besoin. Seuls les patchs de 509×509 ir
 **Sen1Floods11 sans licence publiée.** Téléchargé pour l'entraînement et la mesure, sans redistribution : la copie
 sur le Drive personnel non partagé sert seulement à entraîner sur Colab. La publication de poids reste à valider
 (point 1 ci-dessous).
+
+**Vérification de 38-Cloud et 95-Cloud (23/12/2026).**
+
+- Comptes conformes aux listes fournies : 8 400 patchs de train et 9 201 de test pour 38-Cloud, 26 301 ajoutés par
+  95-Cloud. `training_patches_95-cloud.csv` (34 701 lignes) est exactement l'union des deux trains, sans doublon.
+  Les 5 155 patchs non vides de 38-Cloud et les 21 502 de 95-Cloud sont tous présents.
+- Les bandes rouge, vert, bleu, PIR et le masque portent les mêmes identifiants dans chaque dossier.
+- Les 210 309 fichiers TIF de patch s'ouvrent : images 384×384 en `uint16`, masques 384×384 en `uint8`. Sur 300 patchs tirés
+  par dossier (graine 0), lecture complète sans erreur et masques à valeurs dans {0, 1, 255}. Les TIF de patch ne
+  sont pas géoréférencés : seuls leurs noms donnent la scène et la position.
+- Le test de 38-Cloud n'a pas de masque par patch, seulement 20 masques de scène entière, comme le dit son README.
+- 75 masques de scène entière pour le train, mais 74 fichiers de métadonnées `MTL` dans le dossier de 95-Cloud : il
+  manque celui de la scène `LC08_L1TP_066011_20160520_20170223_01_T1`. Cela ne gêne que la conversion en réflectance
+  TOA de cette scène (P3), qui sera alors écartée ou traitée en comptes numériques.
+- Découpage par scène : les 3 patchs de 95-Cloud issus de scènes de 38-Cloud doivent suivre leur scène.
+- Licence : les archives ne contiennent aucun fichier de licence, seulement `bibtex.txt` (« please cite these three
+  papers »). Le verdict plus haut ne change pas. Ce `bibtex.txt` cite la version publiée de l'article de 95-Cloud :
+  Mohajerani et Saeedi, « Cloud and Cloud Shadow Segmentation for Remote Sensing Imagery via Filtered Jaccard Loss
+  Function and Parametric Augmentation », IEEE JSTARS, 2021, doi:10.1109/JSTARS.2021.3070786. C'est elle qu'il faut
+  citer, plutôt que la prépublication arXiv:2001.08768.
 
 ## Règles communes
 
