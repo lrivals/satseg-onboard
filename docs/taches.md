@@ -6,6 +6,8 @@ S (< 1 h), M (une demi-journée), L (plusieurs jours).
 
 Les tâches d'une phase partent sur le suivi quand la phase précédente est close.
 
+Protocoles, critères d'arrêt fixés avant mesure et lots d'implémentation : [protocoles-experimentaux.md](protocoles-experimentaux.md).
+
 ## Phase 0 — Décisions de cadrage
 
 | Id | Tâche | Qui | Taille |
