@@ -28,9 +28,12 @@ def _bloc(c_in: int, c_out: int, conv: Callable, relu: Callable) -> nn.Sequentia
 
 
 class UNetCompact(nn.Module):
-    """U-Net à ``len(largeurs)`` niveaux ; la taille d'entrée doit être divisible par ``2 ** (len(largeurs) - 1)``."""
+    """U-Net à ``len(largeurs)`` niveaux ; la taille d'entrée doit être divisible par ``2 ** (len(largeurs) - 1)``.
 
-    def __init__(self, n_bandes: int, n_classes: int, largeurs: Sequence[int] = LARGEURS,
+    ``n_classes=None`` : pas de tête, le réseau rend les ``largeurs[0]`` canaux de caractéristiques à pleine
+    résolution (tronc partagé des têtes multiples, ``satseg.modeles.methodes``)."""
+
+    def __init__(self, n_bandes: int, n_classes: int | None, largeurs: Sequence[int] = LARGEURS,
                  conv: Callable = nn.Conv2d, relu: Callable = lambda: nn.ReLU(inplace=False)):
         super().__init__()
         if len(largeurs) < 2:
@@ -51,11 +54,15 @@ class UNetCompact(nn.Module):
                                                 conv(c, w, 3, padding=1, bias=False), nn.BatchNorm2d(w), relu()))
             self.montee.append(_bloc(2 * w, w, conv, relu))
             c = w
-        self.tete = conv(c, n_classes, 1, bias=True)
+        self.canaux_tronc = c
+        self.tete = conv(c, n_classes, 1, bias=True) if n_classes else None
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def verifier_taille(self, x: torch.Tensor) -> None:
         if x.shape[-1] % self.facteur or x.shape[-2] % self.facteur:
             raise ValueError(f"taille {tuple(x.shape[-2:])} non divisible par {self.facteur}")
+
+    def caracteristiques(self, x: torch.Tensor) -> torch.Tensor:
+        """Sortie du dernier bloc de montée, avant la tête (sans test de forme : traçable par fx)."""
         sauts = []
         for i, bloc in enumerate(self.descente):
             x = bloc(x)
@@ -64,14 +71,23 @@ class UNetCompact(nn.Module):
                 x = self.pool(x)
         for red, bloc, s in zip(self.reduction, self.montee, reversed(sauts)):
             x = bloc(torch.cat([red(x), s], dim=1))
-        return self.tete(x)
+        return x
+
+    def sans_garde(self, x: torch.Tensor) -> torch.Tensor:
+        """Même calcul que ``forward``, sans le test de forme (non traçable par fx)."""
+        x = self.caracteristiques(x)
+        return x if self.tete is None else self.tete(x)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        self.verifier_taille(x)
+        return self.sans_garde(x)
 
 
 def nombre_parametres(modele: nn.Module) -> int:
     return sum(p.numel() for p in modele.parameters())
 
 
-def operations_par_pixel(modele: UNetCompact, n_bandes: int, taille: int = 64) -> float:
+def operations_par_pixel(modele: nn.Module, n_bandes: int, taille: int = 64) -> float:
     """Multiplications-additions des convolutions par pixel d'entrée (mesurées par des crochets sur une passe)."""
     total = 0
 
@@ -95,7 +111,8 @@ def verifier_operations_finn(modele: nn.Module, n_bandes: int) -> None:
 
     Le graphe est tracé par ``torch.fx`` : chaque appel de module doit être d'un type permis (et un ``Upsample`` doit
     être au plus proche), chaque appel de fonction doit être ``torch.cat``, et aucune méthode de tenseur (addition,
-    vue…) n'est permise. Les tests de forme du ``forward`` sont des gardes Python et ne font pas partie du graphe.
+    vue…) n'est permise. Les tests de forme du ``forward`` sont des gardes Python et ne font pas partie du graphe :
+    un modèle qui définit ``sans_garde`` (U-Net et têtes de ``satseg.modeles.methodes``) est tracé par cette méthode.
     """
     from torch import fx
 
@@ -103,7 +120,7 @@ def verifier_operations_finn(modele: nn.Module, n_bandes: int) -> None:
         def is_leaf_module(self, m, nom):
             return isinstance(m, MODULES_FINN) or super().is_leaf_module(m, nom)
 
-    graphe = Traceur().trace(_SansGarde(modele) if isinstance(modele, UNetCompact) else modele)
+    graphe = Traceur().trace(_SansGarde(modele) if hasattr(modele, "sans_garde") else modele)
     modules = dict(modele.named_modules())
     for n in graphe.nodes:
         if n.op == "call_module":
@@ -121,20 +138,11 @@ def verifier_operations_finn(modele: nn.Module, n_bandes: int) -> None:
 
 
 class _SansGarde(nn.Module):
-    """Même calcul que ``UNetCompact.forward``, sans le test de forme (non traçable par fx)."""
+    """Enveloppe traçable : ``forward`` appelle ``m.sans_garde``, le calcul du modèle sans son test de forme."""
 
-    def __init__(self, m: UNetCompact):
+    def __init__(self, m: nn.Module):
         super().__init__()
         self.m = m
 
     def forward(self, x):
-        m = self.m
-        sauts = []
-        for i, bloc in enumerate(m.descente):
-            x = bloc(x)
-            if i < len(m.descente) - 1:
-                sauts.append(x)
-                x = m.pool(x)
-        for red, bloc, s in zip(m.reduction, m.montee, reversed(sauts)):
-            x = bloc(torch.cat([red(x), s], dim=1))
-        return m.tete(x)
+        return self.m.sans_garde(x)

@@ -2,6 +2,11 @@
 
     python -m satseg.entrainer --schema officiel --graine 0     # comparaison avec la littérature (test officiel)
     python -m satseg.entrainer --schema region --graine 0       # protocole du projet (test hors région)
+    python -m satseg.entrainer --schema region --graine 0 --methode ssn    # méthodes de T23 (L5)
+
+``--methode`` (``satseg.modeles.methodes``) : ``base`` (défaut, le U-Net seul : noms et comportement de L3
+inchangés), ``evidentielle``, ``ssn`` ou ``multi``. Hors ``base``, le nom d'expérience inclut la méthode
+(``unet_s1f11_region_ssn_g0``).
 
 Écrit ``checkpoints/<nom>/reprise.pt`` à chaque époque (``satseg.reprise``), ``checkpoints/<nom>/meilleur.pt``
 (``state_dict`` seul, le meilleur sur la val selon l'IoU de l'eau) et ``experiments/<nom>/resultats.json``. Ce
@@ -10,7 +15,7 @@ hors train, globales et par événement. Relancée après une interruption, la m
 arrêtée.
 
 Chaque époque est une fonction de (graine, époque) seulement : ordre des tuiles, recadrages et retournements sont tirés
-de générateurs réensemencés à chaque époque. Avec les états du modèle, de l'optimiseur et du scheduler sauvés par
+de générateurs réensemencés à chaque époque, comme les tirages du SSN. Avec les états du modèle, de l'optimiseur et du scheduler sauvés par
 ``satseg.reprise``, une reprise redonne exactement l'entraînement continu.
 """
 
@@ -32,10 +37,14 @@ from torch.utils.data import DataLoader, RandomSampler
 from satseg import metriques as M
 from satseg import reprise
 from satseg.data import jeux as J
-from satseg.modeles.unet import LARGEURS, UNetCompact, nombre_parametres, operations_par_pixel
+from satseg.modeles import methodes as MT
+from satseg.modeles.unet import LARGEURS, nombre_parametres, operations_par_pixel
 
 RACINE = Path(__file__).resolve().parents[2]
 SPLITS_EVAL = {"region": ("val", "test", "test_region"), "officiel": ("val", "test", "bolivia")}
+# Champs ajoutés à la configuration après L3, avec la valeur qui reproduit L3 : un checkpoint plus ancien, qui ne les
+# a pas, reprend sans être pris pour une autre configuration.
+AJOUTS_CONFIG = {"methode": "base", "options": {}}
 
 
 @dataclass
@@ -55,13 +64,17 @@ class Config:
     eval_chaque: int = 3
     threads: int = 4
     donnees: dict = field(default_factory=dict)  # racine, dossier_splits (tests sur données synthétiques)
+    methode: str = "base"
+    options: dict = field(default_factory=dict)  # complétées par MT.OPTIONS_DEFAUT[methode]
 
     def __post_init__(self):
         if self.schema not in SPLITS_EVAL:
             raise ValueError(f"schéma {self.schema!r} inconnu")
         self.bandes, self.largeurs = tuple(self.bandes), tuple(self.largeurs)
         self.donnees = {k: str(v) for k, v in self.donnees.items()}  # chemins en texte : config sérialisable
-        self.nom = self.nom or f"unet_s1f11_{self.schema}_g{self.graine}"
+        self.options = MT.options_completes(self.methode, self.options)
+        suffixe = "" if self.methode == "base" else f"_{self.methode}"
+        self.nom = self.nom or f"unet_s1f11_{self.schema}{suffixe}_g{self.graine}"
 
 
 def _chemins(cfg: Config) -> dict:
@@ -88,15 +101,25 @@ def _augmenter(image: torch.Tensor, cible: torch.Tensor, gen: torch.Generator) -
     return torch.stack(sorties_i), torch.stack(sorties_c)
 
 
+def _graine_methode(graine: int, epoch: int) -> int:
+    """Graine des tirages propres à la méthode (SSN) pendant l'époque ``epoch``, distincte de celle des données."""
+    return 1_000_000_007 + graine * 100_003 + epoch
+
+
 @torch.no_grad()
-def evaluer(modele: nn.Module, jeu: J.JeuTuiles) -> dict:
-    """Inférence sur les tuiles entières ; métriques globales et par groupe (événement). Score : MSP."""
+def evaluer(modele: nn.Module, jeu: J.JeuTuiles, methode: str = "base", options: dict | None = None) -> dict:
+    """Inférence sur les tuiles entières ; métriques globales et par groupe (événement). Score : MSP de la
+    probabilité moyenne de la méthode (tirages du SSN réensemencés par tuile : résultat reproductible)."""
     modele.eval()
     par_groupe: dict[str, M.Comptes] = {}
     n_tuiles: dict[str, int] = {}
     for i in range(len(jeu)):
         x = jeu[i]
-        proba = torch.softmax(modele(x["image"][None]), 1)[0].numpy()
+        if methode == "base":
+            proba = torch.softmax(modele(x["image"][None]), 1)[0].numpy()
+        else:
+            gen = torch.Generator().manual_seed(i)
+            proba = MT.predire(methode, modele, x["image"][None], options, gen)["proba"][0].double().numpy()
         c = M.comptes_tuile(proba, x["cible"].numpy(), x["masque"].numpy(), 1.0 - proba.max(0))
         g = x["groupe"]
         par_groupe[g] = par_groupe[g] + c if g in par_groupe else c
@@ -126,14 +149,14 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
     train = J.Sen1Floods11("train", norm, cfg.schema, cfg.bandes, taille_recadrage=cfg.recadrage, **_chemins(cfg))
     val = J.Sen1Floods11("val", norm, cfg.schema, cfg.bandes, **_chemins(cfg))
 
-    modele = UNetCompact(len(cfg.bandes), train.n_classes, cfg.largeurs)
+    modele = MT.construire(cfg.methode, len(cfg.bandes), train.n_classes, cfg.largeurs, cfg.options)
     opt = torch.optim.AdamW(modele.parameters(), lr=cfg.lr, weight_decay=cfg.decroissance)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=cfg.epochs)
-    perte = nn.CrossEntropyLoss(weight=torch.tensor([1.0, cfg.poids_eau]), ignore_index=J.IGNORE)
+    perte = MT.Perte(cfg.methode, train.n_classes, torch.tensor([1.0, cfg.poids_eau]), cfg.options)
 
     config = json.loads(json.dumps(asdict(cfg)))  # tuples -> listes, comme relu depuis le checkpoint
     epoch0, config_ck = reprise.reprendre(ck, modele, opt, sched)
-    if config_ck is not None and config_ck != config:
+    if config_ck is not None and AJOUTS_CONFIG | config_ck != config:
         raise ValueError(f"le checkpoint {ck} vient d'une autre configuration : effacer ou changer --nom")
     extra = (reprise.charger(ck) or {}).get("extra", {}) if epoch0 else {}
     historique, meilleure_iou = extra.get("historique", []), extra.get("meilleure_iou", -1.0)
@@ -145,6 +168,7 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
         t0 = time.time()
         train.rng = np.random.default_rng([cfg.graine, epoch])
         gen = torch.Generator().manual_seed(cfg.graine * 100_003 + epoch)
+        gen_methode = torch.Generator().manual_seed(_graine_methode(cfg.graine, epoch))
         chargeur = DataLoader(train, batch_size=cfg.lot, num_workers=0,
                               sampler=RandomSampler(train, num_samples=len(train) * cfg.recadrages_par_tuile,
                                                     generator=gen))
@@ -153,14 +177,14 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
         for lot in chargeur:
             x, y = _augmenter(lot["image"], lot["cible"], gen)
             opt.zero_grad(set_to_none=True)
-            loss = perte(modele(x), y)
+            loss = perte(modele(x), y, epoch, gen_methode)
             loss.backward()
             opt.step()
             somme, n = somme + loss.item() * len(x), n + len(x)
         sched.step()
         ligne = dict(epoch=epoch, perte=somme / max(n, 1), lr=opt.param_groups[0]["lr"], duree_s=time.time() - t0)
         if (epoch + 1) % cfg.eval_chaque == 0 or epoch + 1 == cfg.epochs:
-            r = evaluer(modele, val)
+            r = evaluer(modele, val, cfg.methode, cfg.options)
             ligne |= dict(val_iou_eau=r["iou_eau"], val_miou=r["miou"])
             if r["iou_eau"] > meilleure_iou:
                 meilleure_iou = r["iou_eau"]
@@ -176,7 +200,8 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
     resultats = dict(config=config, normalisation=norm.vers_dict(), parametres=nombre_parametres(modele),
                      mac_par_pixel=operations_par_pixel(modele, len(cfg.bandes)), meilleure_val_iou_eau=meilleure_iou,
                      epoch_retenue=max(evaluees, key=lambda h: h["val_iou_eau"])["epoch"], historique=historique,
-                     splits={s: evaluer(modele, J.Sen1Floods11(s, norm, cfg.schema, cfg.bandes, **_chemins(cfg)))
+                     splits={s: evaluer(modele, J.Sen1Floods11(s, norm, cfg.schema, cfg.bandes, **_chemins(cfg)),
+                                        cfg.methode, cfg.options)
                              for s in SPLITS_EVAL[cfg.schema]})
     exp_dir.mkdir(parents=True, exist_ok=True)
     (exp_dir / "resultats.json").write_text(json.dumps(resultats, indent=1, ensure_ascii=False))
@@ -191,9 +216,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--threads", type=int, default=int(os.environ.get("OMP_NUM_THREADS", Config.threads)))
     p.add_argument("--largeurs", type=int, nargs="+", default=list(LARGEURS))
     p.add_argument("--nom", default="")
+    p.add_argument("--methode", default="base", choices=MT.METHODES)
     a = p.parse_args(argv)
     r = entrainer(Config(nom=a.nom, schema=a.schema, graine=a.graine, epochs=a.epochs, threads=a.threads,
-                         largeurs=tuple(a.largeurs)))
+                         largeurs=tuple(a.largeurs), methode=a.methode))
     for s, v in r["splits"].items():
         groupes = ", ".join(f"{g} {100 * x['iou_eau']:.1f}" for g, x in v["par_groupe"].items())
         print(f"{s}: IoU eau {100 * v['iou_eau']:.1f} %, mIoU {100 * v['miou']:.1f} % | {groupes}")

@@ -426,6 +426,17 @@ par Colab.
 
 L2 ne dépend que de lui-même : il peut démarrer pendant L0, en parallèle de L1.
 
+**État de L5 (23/12) : code prêt, entraînements à mettre en file.** Têtes, pertes et coûts dans
+`satseg/modeles/methodes.py`, `--methode` dans `satseg.entrainer`, sorties par tuile et mode ensemble dans
+`satseg.incertitude` (tests `tests/test_methodes.py`). Par la file de calcul, pour `S` = `region` puis `officiel` :
+
+```bash
+python -m satseg.entrainer --schema S --graine G --methode M --threads 8   # M = evidentielle, ssn, multi ; G = 0, 1, 2
+python -m satseg.entrainer --schema S --graine G --threads 8               # base, G = 0 à 4 (membres de l'ensemble)
+python -m satseg.incertitude --nom unet_s1f11_S_M_gG                       # puis unet_s1f11_S_gG pour la base
+python -m satseg.incertitude --ensemble unet_s1f11_S_g0 unet_s1f11_S_g1 unet_s1f11_S_g2 unet_s1f11_S_g3 unet_s1f11_S_g4
+```
+
 ## 6. Décisions pour le responsable du projet
 
 **Les trois décisions ont été prises le 23/12 : CloudSEN12+, règle (a) et 4 bandes.** Le lot L0 (reprise du
