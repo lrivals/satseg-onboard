@@ -60,12 +60,17 @@ et `*.part` exclus), puis `rclone copy`. `data_archives/` est ignoré par git.
 | Jeu | Taille | Marqueur (`data/…`) | Sur le Drive | Remarque |
 |---|---|---|---|---|
 | sen1floods11 | 1,7 Go (446 puces × 5 couches, 22/12/2026) | `raw/sen1floods11/.complet` | 22/12/2026 (1 756 538 880 octets, taille vérifiée) | sous-ensemble annoté à la main (S1Hand, S2Hand, LabelHand, JRCWaterHand, S1OtsuLabelHand, splits) |
-| cloudsen12 | ~13 Go pour `509/` (estimé à 1,3 Mo par patch), ~17 Go pour `2000/` ; à mesurer après le téléchargement | `raw/cloudsen12/.complet` | — | archive limitée à `509/`, aux métadonnées de la racine et au marqueur ; `2000/` reste local |
+| cloudsen12 | ~13 Go pour `509/` (estimé à 1,3 Mo par patch), ~17 Go pour `2000/` ; à mesurer après le téléchargement | `raw/cloudsen12/.complet` | **non, décision du 23/12/2026 : reste sur le PC** (voir dessous) | archive limitée à `509/`, aux métadonnées de la racine et au marqueur ; `2000/` reste local |
 
 Tailles par `du -shL data/raw/<jeu>` (pour cloudsen12, sans `2000/` :
 `du -shL --exclude=2000 data/raw/cloudsen12`). Après un envoi, remplir la colonne « Sur le
 Drive » avec la date. Quota : environ 23 Go libres sur ce Drive au moment de la mise en place ;
 vérifier `rclone about gdrive:` avant chaque gros envoi.
+
+**cloudsen12 reste sur le PC (décision du 23/12/2026).** Le Drive n'a plus qu'environ 4,9 Go libres, et
+l'archive de `509/` ferait environ 13 Go. CloudSEN12+ est donc téléchargé et gardé en local seulement : ni `pack`,
+ni `push` vers le Drive, et rien n'est retiré du Drive pour lui faire de la place. La question sera rouverte quand
+un entraînement sur CloudSEN12+ devra tourner sur Colab.
 
 **cloudsen12 et `2000/`** : `tools/telecharger.py cloudsen12 --tailles 509 2000` peut aussi
 récupérer les patchs 2000x2000, beaucoup plus lourds. `pack` les exclut (table `EXCLUDE` de
