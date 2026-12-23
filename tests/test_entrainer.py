@@ -1,0 +1,92 @@
+"""Boucle d'entraînement (L3) : graine fixée, reprise identique à l'entraînement continu, sorties complètes.
+
+Données synthétiques de même structure que Sen1Floods11 (l'eau suit la bande B8), réseau minuscule.
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+import tifffile
+import torch
+
+from satseg import entrainer as E
+from satseg.data import splits as S
+from satseg.data.splits import Tuile
+
+H = 32
+TUILES = [Tuile(f"Ghana_{i}", "train", "Ghana") for i in range(4)] + [Tuile("Spain_1", "train", "Spain"),
+          Tuile("Ghana_9", "val", "Ghana"), Tuile("Spain_2", "test", "Spain"),
+          Tuile("Bolivia_1", "test_region", "Bolivia"), Tuile("Paraguay_1", "test_region", "Paraguay")]
+
+
+@pytest.fixture
+def donnees(tmp_path: Path):
+    rng = np.random.default_rng(0)
+    for d in ("S2Hand", "LabelHand"):
+        (tmp_path / "raw" / d).mkdir(parents=True)
+    for t in TUILES:
+        img = rng.integers(0, 3000, (13, H, H)).astype(np.int16)
+        lab = (img[7] < 900).astype(np.int16)
+        lab[0, :3] = -1
+        tifffile.imwrite(tmp_path / "raw" / "S2Hand" / f"{t.id}_S2Hand.tif", img)
+        tifffile.imwrite(tmp_path / "raw" / "LabelHand" / f"{t.id}_LabelHand.tif", lab)
+    S.ecrire(TUILES, tmp_path / "splits" / "sen1floods11_region.csv", S.REGION_SEN1FLOODS11)
+    return tmp_path
+
+
+def config(d: Path, **k) -> E.Config:
+    return E.Config(nom="essai", largeurs=(4, 8), epochs=3, lot=2, recadrage=16, recadrages_par_tuile=1,
+                    eval_chaque=1, threads=1, donnees=dict(racine=d / "raw", dossier_splits=d / "splits"), **k)
+
+
+def lancer(d: Path, sous: str, **k):
+    return E.entrainer(config(d), d / sous / "ck", d / sous / "exp", **k)
+
+
+def test_sorties_completes(donnees):
+    r = lancer(donnees, "a")
+    assert set(r["splits"]) == {"val", "test", "test_region"}
+    assert set(r["splits"]["test_region"]["par_groupe"]) == {"Bolivia", "Paraguay"}
+    assert r["splits"]["test_region"]["n_tuiles"] == 2 and 0 <= r["splits"]["test"]["iou_eau"] <= 1
+    assert len(r["historique"]) == 3 and r["parametres"] > 0
+    assert (donnees / "a" / "exp" / "essai" / "resultats.json").is_file()
+    assert (donnees / "a" / "ck" / "essai" / "meilleur.pt").is_file()
+
+
+def test_reprise_identique_a_l_entrainement_continu(donnees):
+    continu = lancer(donnees, "continu")
+    assert lancer(donnees, "coupe", arret_apres=1) is None
+    assert not (donnees / "coupe" / "exp" / "essai" / "resultats.json").exists()
+    repris = lancer(donnees, "coupe")
+    a = torch.load(donnees / "continu" / "ck" / "essai" / "meilleur.pt", weights_only=True)
+    b = torch.load(donnees / "coupe" / "ck" / "essai" / "meilleur.pt", weights_only=True)
+    assert all(torch.equal(a[k], b[k]) for k in a)
+    assert continu["splits"] == repris["splits"]
+    assert [h["perte"] for h in continu["historique"]] == [h["perte"] for h in repris["historique"]]
+
+
+def test_meme_graine_meme_resultat_autre_graine_autre(donnees):
+    a, b = lancer(donnees, "a"), lancer(donnees, "b")
+    assert a["historique"][-1]["perte"] == b["historique"][-1]["perte"]
+    c = E.entrainer(config(donnees, graine=1), donnees / "c" / "ck", donnees / "c" / "exp")
+    assert c["historique"][-1]["perte"] != a["historique"][-1]["perte"]
+
+
+def test_reprise_refuse_une_autre_configuration(donnees):
+    lancer(donnees, "a", arret_apres=1)
+    with pytest.raises(ValueError, match="autre configuration"):
+        E.entrainer(config(donnees, poids_eau=5.0), donnees / "a" / "ck", donnees / "a" / "exp")
+
+
+def test_augmentation_garde_image_et_cible_alignees():
+    cible = torch.arange(2 * 8 * 8).reshape(2, 8, 8)
+    image = cible[:, None].float().repeat(1, 3, 1, 1)
+    x, y = E._augmenter(image, cible, torch.Generator().manual_seed(0))
+    assert torch.equal(x[:, 0].long(), y) and torch.equal(x[:, 2].long(), y)
+    assert not torch.equal(y, cible)                    # au moins une transformation appliquée avec cette graine
+
+
+def test_schema_inconnu_refuse():
+    with pytest.raises(ValueError):
+        E.Config(schema="aleatoire")

@@ -1,0 +1,42 @@
+% Schéma explicatif : schémas « officiel » et « région » de satseg.data.splits. Largeurs non proportionnelles aux effectifs.
+\begin{tikzpicture}[seg/.style={draw=none, minimum height=6mm, inner sep=1pt, font=\scriptsize, text=white},
+                    lbl/.style={font=\scriptsize, anchor=east, align=right}]
+  \def\h{0.6}
+  % ---------- Sen1Floods11
+  \node[font=\small\bfseries, anchor=west] at (0,0.55) {Sen1Floods11};
+  \node[lbl] at (-0.1,0) {officiel};
+  \fill[ctrain] (0,-0.3) rectangle (6,0.3);   \node[seg] at (3,0) {train};
+  \fill[cval]   (6,-0.3) rectangle (8,0.3);   \node[seg] at (7,0) {val};
+  \fill[ctest]  (8,-0.3) rectangle (10,0.3);  \node[seg] at (9,0) {test};
+  \fill[ctenu]  (10,-0.3) rectangle (11,0.3); \node[seg] at (10.5,0) {Bolivie};
+  \node[note, anchor=west, text width=34mm] at (11.2,0) {puces tirées au hasard dans chaque événement};
+  \node[lbl] at (-0.1,-1.1) {région};
+  \fill[ctrain] (0,-1.4) rectangle (5,-0.8);   \node[seg] at (2.5,-1.1) {train};
+  \fill[cval]   (5,-1.4) rectangle (6.7,-0.8); \node[seg] at (5.85,-1.1) {val};
+  \fill[ctest]  (6.7,-1.4) rectangle (8.4,-0.8); \node[seg] at (7.55,-1.1) {test};
+  \fill[ctenu]  (8.4,-1.4) rectangle (11,-0.8); \node[seg] at (9.7,-1.1) {test région};
+  \node[note, anchor=west, text width=34mm] at (11.2,-1.1) {Bolivie et Paraguay entiers ; le Paraguay quitte train, val et test};
+  \draw[fl, black!60] (10.5,-0.32) -- (10.5,-0.78);
+  % ---------- CloudSEN12+
+  \begin{scope}[yshift=-3cm]
+  \node[font=\small\bfseries, anchor=west] at (0,0.55) {CloudSEN12+ (patchs \emph{high})};
+  \node[lbl] at (-0.1,0) {officiel};
+  \fill[ctrain] (0,-0.3) rectangle (7.5,0.3);  \node[seg] at (3.75,0) {train};
+  \fill[cval]   (7.5,-0.3) rectangle (9,0.3);  \node[seg] at (8.25,0) {val};
+  \fill[ctest]  (9,-0.3) rectangle (11,0.3);   \node[seg] at (10,0) {test};
+  \node[note, anchor=west, text width=34mm] at (11.2,0) {blocs géographiques ; un site dans un seul split};
+  \node[lbl] at (-0.1,-1.1) {région};
+  \fill[ctrain] (0,-1.4) rectangle (7,-0.8);   \node[seg] at (3.5,-1.1) {train};
+  \fill[cval]   (7,-1.4) rectangle (8.4,-0.8); \node[seg] at (7.7,-1.1) {val};
+  \fill[ctest]  (8.4,-1.4) rectangle (10.2,-0.8); \node[seg] at (9.3,-1.1) {test};
+  \fill[ctenu]  (10.2,-1.4) rectangle (11,-0.8); \node[seg, font=\tiny] at (10.6,-1.1) {OC};
+  \node[note, anchor=west, text width=34mm] at (11.2,-1.1) {Océanie entière en test région};
+  \end{scope}
+  % ---------- rôle de chaque split
+  \begin{scope}[yshift=-5.6cm]
+    \node[note, anchor=west, text width=36mm, align=left] at (0,0) {\textbf{train} : ajuster les poids};
+    \node[note, anchor=west, text width=38mm, align=left] at (3.4,0) {\textbf{val} : choisir, arrêter ; seule réserve hors test pour calibrer (non décidé)};
+    \node[note, anchor=west, text width=28mm, align=left] at (7.8,0) {\textbf{test} : même distribution que train};
+    \node[note, anchor=west, text width=34mm, align=left] at (11.2,0) {\textbf{test région} : décalage de région};
+  \end{scope}
+\end{tikzpicture}

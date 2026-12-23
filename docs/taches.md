@@ -6,6 +6,8 @@ S (< 1 h), M (une demi-journée), L (plusieurs jours).
 
 Les tâches d'une phase partent sur le suivi quand la phase précédente est close.
 
+Protocoles, critères d'arrêt fixés avant mesure et lots d'implémentation : [protocoles-experimentaux.md](protocoles-experimentaux.md).
+
 ## Phase 0 — Décisions de cadrage
 
 | Id | Tâche | Qui | Taille |
@@ -21,6 +23,13 @@ Les tâches d'une phase partent sur le suivi quand la phase précédente est clo
 
 | Id | Tâche | Qui | Taille |
 |---|---|---|---|
+| T10 | ✅ Lire licences et accès de Sen1Floods11, CloudSEN12+, 95-Cloud, WorldFloods, FLAIR, PASTIS ; noter dans `docs/donnees.md` | @ia | M |
+| T11 | ✅ Environnement Python (PyTorch, Brevitas, rasterio, torchgeo) aux versions figées | @ia | S |
+| T12 | ✅ Télécharger Sen1Floods11 (images et masques) dans `data/raw/` | @ia | M |
+| T12b | Télécharger CloudSEN12+ dans `data/raw/` (patchs `high` seulement, voir `docs/donnees.md`) ; en file de calcul | @ia | M |
+| T13 | ✅ Split par région pour chacun des deux jeux : une région entière tenue à l'écart pour le test, avec un test qui refuse une tuile présente dans deux splits | @ia | S |
+| T14 | ✅ Statistiques des deux jeux (images de CloudSEN12+ comptées par le cron à leur arrivée) : bandes, classes, déséquilibre, tuiles sans label (compléter `tools/stats_donnees.py` et `docs/rapport-donnees/`) | @ia | S |
+| T15 | ✅ Archives Drive des jeux (skill drive-data-archives ; Sen1Floods11 envoyé, CloudSEN12+ après T12b) et gabarit de notebook Colab avec reprise | @ia | M |
 | T10 | Lire licences et accès de Sen1Floods11, CloudSEN12+, 95-Cloud, WorldFloods, FLAIR, PASTIS ; noter dans `docs/donnees.md` | @ia | M |
 | T11 | Environnement Python (PyTorch, Brevitas, rasterio, torchgeo) aux versions figées | @ia | S |
 | T12 | Télécharger Sen1Floods11 (images et masques) dans `data/raw/` | @ia | M |
@@ -48,7 +57,7 @@ Les tâches d'une phase partent sur le suivi quand la phase précédente est clo
 | T30 | Quantization-aware training INT8 et INT4 (Brevitas) de chaque méthode de T20 à T23 | @ia | L |
 | T31 | Même tableau qu'en T25 pour INT8 et INT4 ; classement des méthodes d'incertitude par précision | @ia | M |
 | T32 | Appliquer le critère d'arrêt : le classement change-t-il entre FP32 et INT4 ? Note dans `docs/resultats-a.md` | @ia | S |
-| T33 | Décider : continuer A sur carte, ou passer à B | @toi | S |
+| T33 | Décider : continuer A sur carte, ou passer à B. Jeu et règle fixés le 23/12 : CloudSEN12+ hors région, au moins 4 paires inversées sur 21 dont une nette (protocoles, P1) | @toi | S |
 
 ## Phase 4 — Axe A sur carte
 

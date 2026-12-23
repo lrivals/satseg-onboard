@@ -1,0 +1,45 @@
+% Schéma explicatif : les unités emboîtées de chaque jeu, et le niveau auquel chaque découpage décide.
+\begin{tikzpicture}[
+    niv/.style={draw, rounded corners=2pt, fill=#1, inner sep=3pt},
+    lab/.style={font=\scriptsize, anchor=north west, align=left},
+    tuile/.style={draw, fill=white, minimum size=3.2mm, inner sep=0pt}]
+  % ---- Sen1Floods11
+  \begin{scope}
+    \node[font=\small\bfseries, anchor=west] at (0,0.35) {Sen1Floods11};
+    \draw[niv=gray!10] (0,-3.6) rectangle (4.6,0);
+    \node[lab] at (0.05,-0.05) {région : un événement, une date};
+    \draw[niv=blue!6] (0.25,-3.4) rectangle (4.35,-0.55);
+    \node[lab, text width=38mm] at (0.3,-0.6) {sous-ensemble de l'image choisi par des analystes};
+    \foreach \i in {0,...,4} \foreach \j in {0,...,3}
+      \node[tuile] at ({0.9+\i*0.62},{-1.55-\j*0.48}) {};
+    \node[note, anchor=north] at (2.3,-3.65) {puces sans recouvrement};
+  \end{scope}
+  % ---- CloudSEN12+
+  \begin{scope}[xshift=5.3cm]
+    \node[font=\small\bfseries, anchor=west] at (0,0.35) {CloudSEN12+};
+    \draw[niv=gray!10] (0,-3.6) rectangle (4.6,0);
+    \node[lab] at (0.05,-0.05) {continent (zone Equi7Grid)};
+    \draw[niv=blue!6] (0.25,-3.4) rectangle (4.35,-0.55);
+    \node[lab] at (0.3,-0.6) {bloc hexagonal (article 2022)};
+    \draw[niv=orange!10] (0.5,-3.2) rectangle (4.1,-1.1);
+    \node[lab] at (0.55,-1.15) {site (\texttt{roi\_id}) : un lieu};
+    \foreach \i/\t in {0/$t_1$,1/$t_2$,2/$t_3$,4/$t_k$} {
+      \node[tuile, fill=white] at ({1.0+\i*0.65},{-2.15}) {};
+      \node[font=\scriptsize] at ({1.0+\i*0.65},{-2.65}) {\t};}
+    \node[font=\scriptsize] at ({1.0+3*0.65},{-2.15}) {\dots};
+    \node[note, anchor=north, text width=44mm] at (2.3,-3.65) {patchs du même lieu à des dates différentes};
+  \end{scope}
+  % ---- 38-Cloud
+  \begin{scope}[xshift=10.6cm]
+    \node[font=\small\bfseries, anchor=west] at (0,0.35) {38-Cloud, 95-Cloud};
+    \draw[niv=gray!10] (0,-3.6) rectangle (4.6,0);
+    \node[lab] at (0.05,-0.05) {scène Landsat 8 entière};
+    \foreach \i in {0,...,5} \foreach \j in {0,...,4}
+      \node[tuile] at ({0.7+\i*0.64},{-0.9-\j*0.52}) {};
+    \node[note, anchor=north, text width=44mm] at (2.3,-3.65) {patchs sans recouvrement, une seule scène};
+  \end{scope}
+  % ---- niveau de décision des découpages
+  \node[note, anchor=west, text width=150mm, align=left] at (0,-5.3)
+    {\textbf{Découpage officiel} : puces tirées au hasard (Sen1Floods11, Bolivie à part) ; blocs hexagonaux (CloudSEN12) ; scènes (38-Cloud).\\
+     \textbf{Découpage par région} (code du dépôt) : une région ou un continent entier passe en test région ; le reste garde son split officiel.};
+\end{tikzpicture}
