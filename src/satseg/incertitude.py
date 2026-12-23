@@ -82,10 +82,15 @@ def entropie(proba: np.ndarray) -> np.ndarray:
 
 
 @torch.no_grad()
+def _appareil(modele: nn.Module) -> torch.device:
+    """Appareil des paramètres du modèle (CPU s'il n'en a pas)."""
+    return next(modele.parameters(), torch.empty(0)).device
+
+
 def logits_tuile(modele: nn.Module, image: torch.Tensor) -> torch.Tensor:
     """Logits ``(K, H, W)`` d'une tuile ``(C, H, W)``."""
     modele.eval()
-    return modele(image[None])[0]
+    return modele(image[None].to(_appareil(modele)))[0].cpu()
 
 
 class Predicteur:
@@ -108,7 +113,9 @@ class Predicteur:
 
         if self.methode == "base":
             return logits_tuile(self.modele, image), {}
-        r = MT.predire(self.methode, self.modele, image[None], self.options, self._generateur(cle))
+        image = image[None].to(_appareil(self.modele))
+        r = {k: v.cpu() for k, v in MT.predire(self.methode, self.modele, image, self.options,
+                                              self._generateur(cle)).items()}
         if "membres" in r:
             a = MT.agreger_membres(r["membres"][:, 0])
             sup = {k: a[k].numpy() for k in self.scores_sup}
@@ -250,7 +257,8 @@ def resumer(sorties: dict[str, np.ndarray], score: str, indices: np.ndarray | No
 
 # ---------------------------------------------------------------- à partir d'un entraînement
 
-def _charger_experience(nom: str, dossier_checkpoints: Path | None, dossier_experiences: Path | None):
+def _charger_experience(nom: str, dossier_checkpoints: Path | None, dossier_experiences: Path | None,
+                        appareil: str = "cpu"):
     """(configuration, normalisation, modèle chargé de ``meilleur.pt``) d'une expérience de ``satseg.entrainer``."""
     from satseg import entrainer as E
     from satseg.modeles import methodes as MT
@@ -261,8 +269,8 @@ def _charger_experience(nom: str, dossier_checkpoints: Path | None, dossier_expe
     cfg = E.Config(**r["config"])
     norm = J.Normalisation.depuis_dict(r["normalisation"])
     modele = MT.construire(cfg.methode, len(cfg.bandes), J.Sen1Floods11.n_classes, cfg.largeurs, cfg.options)
-    modele.load_state_dict(torch.load(ck / "meilleur.pt", weights_only=True))
-    return cfg, norm, modele.eval()
+    modele.load_state_dict(torch.load(ck / "meilleur.pt", weights_only=True, map_location="cpu"))
+    return cfg, norm, modele.to(appareil).eval()
 
 
 def _passe(predicteur: Callable, jeu_de: Callable[[str], J.JeuTuiles], splits: Sequence[str], exp: Path,
@@ -282,13 +290,13 @@ def _passe(predicteur: Callable, jeu_de: Callable[[str], J.JeuTuiles], splits: S
 
 
 def produire(nom: str, dossier_checkpoints: Path | None = None, dossier_experiences: Path | None = None,
-             threads: int = 4) -> dict:
+             threads: int = 4, appareil: str = "cpu") -> dict:
     """Charge ``checkpoints/<nom>/meilleur.pt`` et la configuration de ``experiments/<nom>/resultats.json`` (méthode
     comprise), cale la température sur la val, écrit les sorties de chaque split évalué et ``incertitude.json``."""
     from satseg import entrainer as E
 
     torch.set_num_threads(threads)
-    cfg, norm, modele = _charger_experience(nom, dossier_checkpoints, dossier_experiences)
+    cfg, norm, modele = _charger_experience(nom, dossier_checkpoints, dossier_experiences, appareil)
     exp = Path(dossier_experiences or E.RACINE / "experiments") / nom
     donnees = E._chemins(cfg)
     predicteur = Predicteur(cfg.methode, modele, cfg.options, cfg.graine)
@@ -303,13 +311,13 @@ def nom_ensemble(noms: Sequence[str]) -> str:
 
 
 def produire_ensemble(noms: Sequence[str], nom_sortie: str | None = None, dossier_checkpoints: Path | None = None,
-                      dossier_experiences: Path | None = None, threads: int = 4) -> dict:
+                      dossier_experiences: Path | None = None, threads: int = 4, appareil: str = "cpu") -> dict:
     """Ensemble (T24) de modèles ``base`` de même schéma, mêmes bandes et mêmes données, à graines différentes :
     mêmes sorties par tuile que ``produire``, dans ``experiments/<nom_sortie>/``."""
     from satseg import entrainer as E
 
     torch.set_num_threads(threads)
-    charges = [_charger_experience(n, dossier_checkpoints, dossier_experiences) for n in noms]
+    charges = [_charger_experience(n, dossier_checkpoints, dossier_experiences, appareil) for n in noms]
     cfgs = [c for c, _, _ in charges]
     if any(c.methode != "base" for c in cfgs):
         raise ValueError("un ensemble réunit des modèles « base »")
@@ -335,9 +343,13 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--ensemble", nargs="+", metavar="NOM", help="expériences « base » à graines différentes (T24)")
     p.add_argument("--sortie", default=None, help="nom de l'ensemble (défaut : <préfixe>_ensemble<M>)")
     p.add_argument("--threads", type=int, default=int(os.environ.get("OMP_NUM_THREADS", 4)))
+    p.add_argument("--appareil", default="cpu", choices=("cpu", "cuda", "auto"), help="auto : cuda si disponible")
     a = p.parse_args(argv)
-    r = (produire(a.nom, threads=a.threads) if a.nom
-         else produire_ensemble(a.ensemble, a.sortie, threads=a.threads))
+    from satseg.entrainer import choisir_appareil
+
+    app = choisir_appareil(a.appareil)
+    r = (produire(a.nom, threads=a.threads, appareil=app) if a.nom
+         else produire_ensemble(a.ensemble, a.sortie, threads=a.threads, appareil=app))
     print(f"température (val) : {r['temperature']:.3f}")
     for s, par_score in r["splits"].items():
         for sc, v in par_score.items():

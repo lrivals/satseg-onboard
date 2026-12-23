@@ -111,15 +111,17 @@ def evaluer(modele: nn.Module, jeu: J.JeuTuiles, methode: str = "base", options:
     """Inférence sur les tuiles entières ; métriques globales et par groupe (événement). Score : MSP de la
     probabilité moyenne de la méthode (tirages du SSN réensemencés par tuile : résultat reproductible)."""
     modele.eval()
+    appareil = next(modele.parameters(), torch.empty(0)).device
     par_groupe: dict[str, M.Comptes] = {}
     n_tuiles: dict[str, int] = {}
     for i in range(len(jeu)):
         x = jeu[i]
+        image = x["image"][None].to(appareil)
         if methode == "base":
-            proba = torch.softmax(modele(x["image"][None]), 1)[0].numpy()
+            proba = torch.softmax(modele(image), 1)[0].cpu().numpy()
         else:
             gen = torch.Generator().manual_seed(i)
-            proba = MT.predire(methode, modele, x["image"][None], options, gen)["proba"][0].double().numpy()
+            proba = MT.predire(methode, modele, image, options, gen)["proba"][0].double().cpu().numpy()
         c = M.comptes_tuile(proba, x["cible"].numpy(), x["masque"].numpy(), 1.0 - proba.max(0))
         g = x["groupe"]
         par_groupe[g] = par_groupe[g] + c if g in par_groupe else c
@@ -135,9 +137,14 @@ def evaluer(modele: nn.Module, jeu: J.JeuTuiles, methode: str = "base", options:
 
 
 def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
-              dossier_experiences: Path = RACINE / "experiments", arret_apres: int | None = None) -> dict | None:
+              dossier_experiences: Path = RACINE / "experiments", arret_apres: int | None = None,
+              appareil: str = "cpu") -> dict | None:
     """Entraîne (ou reprend) et renvoie les résultats ; ``arret_apres`` = époques au plus dans cette exécution
-    (simule une interruption ; renvoie alors ``None``)."""
+    (simule une interruption ; renvoie alors ``None``).
+
+    ``appareil`` (``cpu`` ou ``cuda``) ne fait pas partie de la configuration : les tirages (ordre des tuiles,
+    recadrages, retournements, bruit du SSN) restent faits sur le CPU, seuls le réseau et les lots vont sur le GPU.
+    Sur GPU, la reprise redonne le même entraînement aux arrondis près (noyaux CUDA)."""
     torch.set_num_threads(cfg.threads)
     torch.use_deterministic_algorithms(True, warn_only=True)
     _graines(cfg.graine)
@@ -149,13 +156,13 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
     train = J.Sen1Floods11("train", norm, cfg.schema, cfg.bandes, taille_recadrage=cfg.recadrage, **_chemins(cfg))
     val = J.Sen1Floods11("val", norm, cfg.schema, cfg.bandes, **_chemins(cfg))
 
-    modele = MT.construire(cfg.methode, len(cfg.bandes), train.n_classes, cfg.largeurs, cfg.options)
+    modele = MT.construire(cfg.methode, len(cfg.bandes), train.n_classes, cfg.largeurs, cfg.options).to(appareil)
     opt = torch.optim.AdamW(modele.parameters(), lr=cfg.lr, weight_decay=cfg.decroissance)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=cfg.epochs)
-    perte = MT.Perte(cfg.methode, train.n_classes, torch.tensor([1.0, cfg.poids_eau]), cfg.options)
+    perte = MT.Perte(cfg.methode, train.n_classes, torch.tensor([1.0, cfg.poids_eau], device=appareil), cfg.options)
 
     config = json.loads(json.dumps(asdict(cfg)))  # tuples -> listes, comme relu depuis le checkpoint
-    epoch0, config_ck = reprise.reprendre(ck, modele, opt, sched)
+    epoch0, config_ck = reprise.reprendre(ck, modele, opt, sched, map_location=appareil)
     if config_ck is not None and AJOUTS_CONFIG | config_ck != config:
         raise ValueError(f"le checkpoint {ck} vient d'une autre configuration : effacer ou changer --nom")
     extra = (reprise.charger(ck) or {}).get("extra", {}) if epoch0 else {}
@@ -176,6 +183,7 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
         somme, n = 0.0, 0
         for lot in chargeur:
             x, y = _augmenter(lot["image"], lot["cible"], gen)
+            x, y = x.to(appareil), y.to(appareil)
             opt.zero_grad(set_to_none=True)
             loss = perte(modele(x), y, epoch, gen_methode)
             loss.backward()
@@ -189,13 +197,13 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
             if r["iou_eau"] > meilleure_iou:
                 meilleure_iou = r["iou_eau"]
                 ck_dir.mkdir(parents=True, exist_ok=True)
-                torch.save({k: v.clone() for k, v in modele.state_dict().items()}, meilleur)
+                torch.save({k: v.detach().cpu().clone() for k, v in modele.state_dict().items()}, meilleur)
         historique.append(ligne)
         print(json.dumps(ligne), flush=True)
         reprise.sauver(ck, modele, opt, sched, epoch, config, historique=historique, meilleure_iou=meilleure_iou)
         faites += 1
 
-    modele.load_state_dict(torch.load(meilleur, weights_only=True))
+    modele.load_state_dict(torch.load(meilleur, weights_only=True, map_location=appareil))
     evaluees = [h for h in historique if "val_iou_eau" in h]
     resultats = dict(config=config, normalisation=norm.vers_dict(), parametres=nombre_parametres(modele),
                      mac_par_pixel=operations_par_pixel(modele, len(cfg.bandes)), meilleure_val_iou_eau=meilleure_iou,
@@ -208,6 +216,15 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
     return resultats
 
 
+def choisir_appareil(choix: str = "auto") -> str:
+    """``auto`` → ``cuda`` si un GPU est visible, sinon ``cpu`` ; ``cuda`` sans GPU est refusé."""
+    if choix == "auto":
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    if choix == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("--appareil cuda demandé, mais aucun GPU n'est visible")
+    return choix
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--schema", default="region", choices=sorted(SPLITS_EVAL))
@@ -217,9 +234,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--largeurs", type=int, nargs="+", default=list(LARGEURS))
     p.add_argument("--nom", default="")
     p.add_argument("--methode", default="base", choices=MT.METHODES)
+    p.add_argument("--appareil", default="cpu", choices=("cpu", "cuda", "auto"),
+                   help="auto : cuda si disponible ; hors configuration (le nom et la reprise n'en dépendent pas)")
     a = p.parse_args(argv)
     r = entrainer(Config(nom=a.nom, schema=a.schema, graine=a.graine, epochs=a.epochs, threads=a.threads,
-                         largeurs=tuple(a.largeurs), methode=a.methode))
+                         largeurs=tuple(a.largeurs), methode=a.methode), appareil=choisir_appareil(a.appareil))
     for s, v in r["splits"].items():
         groupes = ", ".join(f"{g} {100 * x['iou_eau']:.1f}" for g, x in v["par_groupe"].items())
         print(f"{s}: IoU eau {100 * v['iou_eau']:.1f} %, mIoU {100 * v['miou']:.1f} % | {groupes}")

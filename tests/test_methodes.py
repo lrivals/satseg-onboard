@@ -399,3 +399,27 @@ def test_ensemble(tmp_path, donnees):
     with pytest.raises(ValueError, match="base"):
         I.produire_ensemble([noms[0], _faux_checkpoint(tmp_path, donnees, "ssn", 5)], "y", tmp_path / "ck",
                             tmp_path / "exp", threads=1)
+
+
+# ---------------------------------------------------------------- GPU (lancé en tête du notebook Colab ; sauté ailleurs)
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="pas de GPU")
+@pytest.mark.parametrize("methode", MT.METHODES)
+def test_cuda_entrainement_et_sorties(tmp_path, donnees, methode):
+    """Sur GPU : entraînement, reprise et sorties par tuile tournent, et suivent le CPU aux arrondis près."""
+    cfg = config(donnees, methode)
+    cpu = E.entrainer(cfg, tmp_path / "cpu" / "ck", tmp_path / "cpu" / "exp")
+    assert E.entrainer(cfg, tmp_path / "gpu" / "ck", tmp_path / "gpu" / "exp", arret_apres=1, appareil="cuda") is None
+    gpu = E.entrainer(cfg, tmp_path / "gpu" / "ck", tmp_path / "gpu" / "exp", appareil="cuda")
+    for hc, hg in zip(cpu["historique"], gpu["historique"]):
+        assert hg["perte"] == pytest.approx(hc["perte"], rel=5e-2, abs=1e-2)
+    r = I.produire(cfg.nom, tmp_path / "gpu" / "ck", tmp_path / "gpu" / "exp", threads=1, appareil="cuda")
+    assert set(r["splits"]["val"]) == set(I.SCORES + I.SCORES_METHODE[methode])
+
+
+def test_choisir_appareil():
+    assert E.choisir_appareil("cpu") == "cpu"
+    assert E.choisir_appareil("auto") == ("cuda" if torch.cuda.is_available() else "cpu")
+    if not torch.cuda.is_available():
+        with pytest.raises(RuntimeError):
+            E.choisir_appareil("cuda")

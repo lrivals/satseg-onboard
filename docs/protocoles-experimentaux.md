@@ -426,9 +426,12 @@ par Colab.
 
 L2 ne dépend que de lui-même : il peut démarrer pendant L0, en parallèle de L1.
 
-**État de L5 (23/12) : code prêt, entraînements à mettre en file.** Têtes, pertes et coûts dans
+**État de L5 (23/12) : code prêt, entraînements sur Colab.** Têtes, pertes et coûts dans
 `satseg/modeles/methodes.py`, `--methode` dans `satseg.entrainer`, sorties par tuile et mode ensemble dans
-`satseg.incertitude` (tests `tests/test_methodes.py`). Par la file de calcul, pour `S` = `region` puis `officiel` :
+`satseg.incertitude` (tests `tests/test_methodes.py`). Décision du 23/12 : les deux découpages, `region` puis
+`officiel`, entraînés sur GPU par `notebooks/colab_l5.ipynb` (une cellule par méthode et par découpage, reprise
+depuis le Drive, `--appareil cuda`). Les modèles `base` de graine 0 viennent du PC. Commandes équivalentes, pour
+`S` = `region` puis `officiel` :
 
 ```bash
 python -m satseg.entrainer --schema S --graine G --methode M --threads 8   # M = evidentielle, ssn, multi ; G = 0, 1, 2

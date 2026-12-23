@@ -103,6 +103,17 @@ make harvest       # json, csv, md, png, txt (sans poids)
 make harvest-all   # tout, checkpoints compris
 ```
 
+### Notebook L5 (`notebooks/colab_l5.ipynb`)
+
+Entraînements du lot L5 sur GPU (`docs/protocoles-experimentaux.md`). Ouvrir le notebook depuis GitHub dans Colab
+(branche `phase2-incertitude`), choisir un GPU (Exécution > Modifier le type d'exécution), puis Exécution > Tout
+exécuter. Chaque expérience copie `checkpoints/<nom>/` et `experiments/<nom>/` dans `runs/` ; une session coupée
+reprend en relançant tout : ce qui a `incertitude.json` est sauté. Les découpages sont régénérés sur place
+(`python -m satseg.data.splits`) et comparés aux empreintes des CSV du PC. Les modèles `base` de graine 0 entraînés
+sur le PC sont copiés dans `runs/` par rclone (`rclone copy checkpoints/<nom> gdrive:SatSegOnboard/runs/checkpoints/<nom>`,
+de même pour `experiments/<nom>`). Récupérer les sorties sur le PC : `make harvest` (ou `make harvest-all` avec les
+poids).
+
 ## Pièges
 
 - Seul le tar est lu sur le Drive, d'un bloc ; jamais les fichiers à travers le montage.

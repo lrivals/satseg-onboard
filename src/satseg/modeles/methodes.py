@@ -157,7 +157,7 @@ def _valides_et_poids(cible: torch.Tensor, poids: torch.Tensor | None) -> tuple[
     """Cible sans ``IGNORE`` (remplacé par 0), masque des pixels valides, poids par pixel (0 hors masque)."""
     valide = cible != IGNORE
     y = torch.where(valide, cible, torch.zeros_like(cible))
-    w = poids.to(torch.float32)[y] if poids is not None else torch.ones(y.shape)
+    w = poids.to(device=y.device, dtype=torch.float32)[y] if poids is not None else torch.ones(y.shape, device=y.device)
     return y, valide, w * valide
 
 
@@ -228,8 +228,9 @@ def echantillonner_ssn(sortie: torch.Tensor, n_classes: int, rang: int, n: int,
     mu, d, facteur = parametres_ssn(sortie, n_classes, rang)
     b = mu.shape[0]
     m = (n + 1) // 2 if antithetique else n
-    eps_r = torch.randn((m, b, rang), generator=gen, dtype=mu.dtype)
-    eps_d = torch.randn((m, *mu.shape), generator=gen, dtype=mu.dtype)
+    # Tirés sur le CPU (générateur CPU) puis copiés : mêmes tirages sur CPU et sur GPU.
+    eps_r = torch.randn((m, b, rang), generator=gen, dtype=mu.dtype).to(mu.device)
+    eps_d = torch.randn((m, *mu.shape), generator=gen, dtype=mu.dtype).to(mu.device)
     if antithetique:
         eps_r, eps_d = torch.cat([eps_r, -eps_r])[:n], torch.cat([eps_d, -eps_d])[:n]
     return mu + torch.einsum("sbr,brkhw->sbkhw", eps_r, facteur) + d.sqrt() * eps_d
