@@ -32,11 +32,11 @@ def _etats_rng() -> dict[str, Any]:
 
 
 def _restaurer_rng(etats: dict[str, Any]) -> None:
-    torch.set_rng_state(etats["torch"])
+    torch.set_rng_state(etats["torch"].cpu())
     np.random.set_state(etats["numpy"])
     random.setstate(etats["random"])
     if "cuda" in etats and torch.cuda.is_available():
-        torch.cuda.set_rng_state_all(etats["cuda"])
+        torch.cuda.set_rng_state_all([e.cpu() for e in etats["cuda"]])
 
 
 def sauver(chemin, modele, optimiseur, scheduler, epoch: int, config: dict | None,
@@ -77,8 +77,14 @@ def charger(chemin, map_location="cpu") -> dict | None:
 def reprendre(chemin, modele, optimiseur, scheduler, map_location="cpu"):
     """Recharge le checkpoint s'il existe ; renvoie ``(epoch_suivante, config)``.
 
+    Le fichier est toujours lu sur CPU, quel que soit ``map_location`` (l'appareil du modèle, gardé pour les
+    appelants) : les états aléatoires de torch doivent rester des ByteTensor CPU, et ``load_state_dict`` copie
+    poids et états de l'optimiseur vers l'appareil des paramètres. Lu directement vers ``cuda``, le checkpoint
+    faisait échouer ``torch.set_rng_state`` à la reprise sur GPU.
+
     Sans checkpoint : ``(0, None)`` et rien n'est modifié."""
-    etat = charger(chemin, map_location)
+    del map_location
+    etat = charger(chemin, "cpu")
     if etat is None:
         return 0, None
     modele.load_state_dict(etat["modele"])
