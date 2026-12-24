@@ -111,7 +111,7 @@ une ligne à chaque point.
   réentraînement et temperature scaling (L4), code de L5 (méthodes entraînées, ensemble), P2 (L7). Le chargeur
   CloudSEN12+ est vérifié sur les vrais fichiers (noms de bandes, bordure 509 → 512 en bas et à droite, classes),
   environ 29 ms de lecture par patch.
-- 153 tests passent, 4 sautés (`pytest`, 24/12/2026).
+- 158 tests passent, 4 sautés (`pytest`, 24/12/2026).
 
 **Premiers résultats (T20, U-Net compact FP32, Sen1Floods11, 13 bandes, graine 0).** 538 066 paramètres,
 49 136 MAC par pixel, 30 époques sur CPU (tâches de calcul 44fe et 9e71, sorties dans `experiments/`, modèles dans
@@ -124,6 +124,26 @@ une ligne à chaque point.
 
 Le Paraguay, absent du train, perd 14,5 points par rapport au modèle du split officiel qui l'a vu (79,8 % sur
 le test officiel). Le test hors région ne compte que 2 événements : ces chiffres illustrent, ils ne concluent pas.
+
+**Tableau FP32 partiel (L4, T22), mêmes modèles.** Scores sans réentraînement, température calée sur la val
+(`experiments/<nom>/incertitude.json`, sorties par tuile dans `sorties/`). AUROC et E-AURC au pixel.
+
+| Modèle | Température | Split | mIoU | ECE avant → après | AUROC | E-AURC |
+|---|---|---|---|---|---|---|
+| officiel | 0,738 | test | 91,0 % | 1,31 % → 0,28 % | 0,919 | 0,0042 |
+| officiel | 0,738 | Bolivie | 88,5 % | 4,13 % → 1,96 % | 0,920 | 0,0033 |
+| par région | 0,810 | test | 91,4 % | 0,61 % → 0,22 % | 0,917 | 0,0048 |
+| par région | 0,810 | hors région | 83,0 % | 0,77 % → 0,56 % | 0,953 | 0,0016 |
+
+- Le modèle est trop peu confiant (T < 1) ; la température divise l'ECE par 1,4 à 5.
+- Avec 2 classes, MSP, entropie et MSP après température rangent les pixels dans le même ordre : même AUROC et même
+  E-AURC au pixel. Ils ne se distinguent qu'à l'échelle de la tuile, et sur les 4 classes de CloudSEN12+.
+- **Correction du 24/12 (cases du score).** Les histogrammes du score avaient 1 000 cases de même largeur. Après
+  température, la moitié des pixels du test officiel tombaient dans la première : l'E-AURC de `msp_temp` valait
+  0,0025 au lieu de 0,0042 (valeur exacte), et ce biais aurait faussé le classement par E-AURC de P1. Les cases
+  sont désormais logarithmiques près de 0 (`satseg.metriques.case_score`, 2 000 cases) et le softmax se calcule
+  en float64 ; l'écart à la valeur exacte est sous 0,00001 sur ce test. Les AUROC et E-AURC de `resultats.json`
+  (entraînement) ont été calculées avant cette correction ; celles d'`incertitude.json` font foi.
 
 **En cours.**
 
@@ -439,6 +459,14 @@ par Colab.
 | L11 | P5, distillation | L3 à L6 | professeur sur Colab | — | tableau P5 | L, @ia | T33 (@toi) si B |
 
 L2 ne dépend que de lui-même : il peut démarrer pendant L0, en parallèle de L1.
+
+**CloudSEN12+ (24/12) : code prêt, lieu d'entraînement à décider.** `--jeu cloudsen12` dans `satseg.entrainer`
+et `satseg.incertitude` : 4 bandes, 4 classes, poids de classes égaux, meilleur modèle choisi sur la mIoU de la val,
+noms `unet_cs12_<schéma>_…`. P2 refuse un schéma sans split hors distribution (CloudSEN12+ officiel). Coût mesuré
+sur CPU : environ 3 s par lot de 8 recadrages 256 à 4 fils, soit environ 50 min par époque sur les 8 095 patchs
+du train et plus de 20 h par modèle. Les 14 entraînements FP32 de P1 ne tiennent donc pas sur le PC. Le protocole
+les prévoit sur Colab, mais le jeu n'est pas sur le Drive (décision du 23/12). Piste : le télécharger depuis
+Hugging Face dans la session Colab (`tools/telecharger.py cloudsen12`, environ 1 h, CC0), sans passer par le Drive.
 
 **État de L5 (23/12) : code prêt, entraînements sur Colab.** Têtes, pertes et coûts dans
 `satseg/modeles/methodes.py`, `--methode` dans `satseg.entrainer`, sorties par tuile et mode ensemble dans

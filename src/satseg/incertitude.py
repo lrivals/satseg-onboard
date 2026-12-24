@@ -33,7 +33,8 @@ Pour chaque split évalué, ``experiments/<nom>/sorties/<split>.npz`` garde, **p
 - ``ids``, ``groupes`` ;
 - ``confusion`` ``(n, K, K)`` ;
 - ``calib_brut`` et ``calib_temp`` ``(n, 3, 15)`` : cases ECE avant et après température ;
-- ``score_<s>`` ``(n, 2, 1000)`` : histogrammes du score ``s`` pour les pixels justes et faux ;
+- ``score_<s>`` ``(n, 2, 2000)`` : histogrammes du score ``s`` pour les pixels justes et faux, en cases
+  logarithmiques près de 0 (``satseg.metriques.case_score``) ;
 - ``moyen_<s>`` ``(n,)`` : score moyen de la tuile ;
 - ``hist_proba_brut`` et ``hist_proba_temp`` ``(n, 2, 100)`` : probabilité de la classe d'intérêt, pour le CRC au
   pixel ;
@@ -198,8 +199,9 @@ def sorties_tuiles(modele: nn.Module | Callable, jeu: J.JeuTuiles, temperature: 
     for i in range(len(jeu)):
         x = jeu[i]
         z, sup = predicteur(x["image"], x["id"])
-        brut = torch.softmax(z, 0).double().numpy()
-        temp = torch.softmax(z / temperature, 0).double().numpy()
+        z = z.double()  # softmax en float64 : en float32, les MSP sous ~6e-8 deviendraient des ex æquo à 0
+        brut = torch.softmax(z, 0).numpy()
+        temp = torch.softmax(z / temperature, 0).numpy()
         cible, masque = x["cible"].numpy(), x["masque"].numpy()
         pred = brut.argmax(0)
         juste = (pred == cible)[masque]
@@ -268,7 +270,7 @@ def _charger_experience(nom: str, dossier_checkpoints: Path | None, dossier_expe
     r = json.loads((exp / "resultats.json").read_text())
     cfg = E.Config(**r["config"])
     norm = J.Normalisation.depuis_dict(r["normalisation"])
-    modele = MT.construire(cfg.methode, len(cfg.bandes), J.Sen1Floods11.n_classes, cfg.largeurs, cfg.options)
+    modele = MT.construire(cfg.methode, len(cfg.bandes), E.JEUX[cfg.jeu].n_classes, cfg.largeurs, cfg.options)
     modele.load_state_dict(torch.load(ck / "meilleur.pt", weights_only=True, map_location="cpu"))
     return cfg, norm, modele.to(appareil).eval()
 
@@ -298,11 +300,10 @@ def produire(nom: str, dossier_checkpoints: Path | None = None, dossier_experien
     torch.set_num_threads(threads)
     cfg, norm, modele = _charger_experience(nom, dossier_checkpoints, dossier_experiences, appareil)
     exp = Path(dossier_experiences or E.RACINE / "experiments") / nom
-    donnees = E._chemins(cfg)
     predicteur = Predicteur(cfg.methode, modele, cfg.options, cfg.graine)
-    return _passe(predicteur, lambda s: J.Sen1Floods11(s, norm, cfg.schema, cfg.bandes, **donnees),
-                  E.SPLITS_EVAL[cfg.schema], exp, cfg.graine,
-                  dict(nom=nom, schema=cfg.schema, methode=cfg.methode, scores=list(SCORES + predicteur.scores_sup)))
+    return _passe(predicteur, lambda s: E.jeu_de(cfg, s, norm), E.SPLITS_EVAL_JEU[cfg.jeu][cfg.schema], exp,
+                  cfg.graine, dict(nom=nom, jeu=cfg.jeu, schema=cfg.schema, methode=cfg.methode,
+                                   scores=list(SCORES + predicteur.scores_sup)))
 
 
 def nom_ensemble(noms: Sequence[str]) -> str:
@@ -321,18 +322,16 @@ def produire_ensemble(noms: Sequence[str], nom_sortie: str | None = None, dossie
     cfgs = [c for c, _, _ in charges]
     if any(c.methode != "base" for c in cfgs):
         raise ValueError("un ensemble réunit des modèles « base »")
-    if len({(c.schema, c.bandes, json.dumps(c.donnees, sort_keys=True)) for c in cfgs}) != 1:
-        raise ValueError("modèles d'ensemble de schémas, bandes ou données différents")
+    if len({(c.jeu, c.schema, c.bandes, json.dumps(c.donnees, sort_keys=True)) for c in cfgs}) != 1:
+        raise ValueError("modèles d'ensemble de jeux, schémas, bandes ou données différents")
     if len({c.graine for c in cfgs}) != len(cfgs):
         raise ValueError("deux modèles de l'ensemble ont la même graine")
     cfg = cfgs[0]
     nom_sortie = nom_sortie or nom_ensemble(noms)
     exp = Path(dossier_experiences or E.RACINE / "experiments") / nom_sortie
-    donnees = E._chemins(cfg)
     predicteur = PredicteurEnsemble([(m, n) for _, n, m in charges])
-    return _passe(predicteur, lambda s: J.Sen1Floods11(s, None, cfg.schema, cfg.bandes, **donnees),
-                  E.SPLITS_EVAL[cfg.schema], exp, 0,
-                  dict(nom=nom_sortie, schema=cfg.schema, methode="ensemble", membres=list(noms),
+    return _passe(predicteur, lambda s: E.jeu_de(cfg, s, None), E.SPLITS_EVAL_JEU[cfg.jeu][cfg.schema], exp, 0,
+                  dict(nom=nom_sortie, jeu=cfg.jeu, schema=cfg.schema, methode="ensemble", membres=list(noms),
                        scores=list(SCORES + predicteur.scores_sup)))
 
 

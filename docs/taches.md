@@ -38,7 +38,7 @@ Protocoles, critères d'arrêt fixés avant mesure et lots d'implémentation : [
 |---|---|---|---|
 | T20 | ✅ U-Net compact sans attention, FP32 : mIoU sur validation et sur la région tenue à l'écart. Sen1Floods11 : IoU eau 84,4 % sur le test officiel (MNDWI 68,3 %) ; hors région Bolivie 81,1 %, Paraguay 65,3 % (`docs/protocoles-experimentaux.md`, section 2) | @ia | M |
 | T21 | Métriques communes : mIoU, ECE, AUROC de détection d'erreurs, courbe risque-couverture, au pixel et à l'image, avec tests | @ia | M |
-| T22 | Scores d'incertitude sans réentraînement : 1 − probabilité maximale, entropie | @ia | S |
+| T22 | ✅ Scores d'incertitude sans réentraînement : 1 − probabilité maximale, entropie ; temperature scaling (Sen1Floods11, modèles de graine 0, tableau partiel dans `docs/protocoles-experimentaux.md`, section 2) | @ia | S |
 | T23 | Méthodes entraînées : SSN, tête évidentielle, sorties multiples | @ia | L |
 | T24 | Ensemble de 5 comme borne haute | @ia | M |
 | T25 | Tableau FP32 : qualité, détection d'erreurs, coût en paramètres et en opérations | @ia | S |

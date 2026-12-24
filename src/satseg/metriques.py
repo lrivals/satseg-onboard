@@ -11,6 +11,11 @@ Conventions :
 - Score d'incertitude dans ``[0, 1]``, plus grand = plus incertain (MSP = 1 − probabilité maximale, entropie
   normalisée par ``log K``…). Une erreur est un pixel dont la classe prédite (argmax) diffère de la cible.
 - ECE : confiance = probabilité maximale, ``N_CASES_ECE`` intervalles de même largeur sur ``[0, 1]``.
+- Histogrammes du score : ``N_CASES_SCORE`` cases **logarithmiques** près de 0 (``case_score``). Les pixels justes
+  ont des scores très petits (1e-5 et moins) : en cases de même largeur, la moitié d'entre eux tombaient dans la
+  première case après temperature scaling, et ces ex æquo sous-estimaient l'E-AURC de 40 % sur le test officiel de
+  Sen1Floods11 (0,0025 au lieu de 0,0042, mesuré le 24/12/2026). Seul l'ordre des cases compte pour l'AURC et
+  l'AUROC.
 - AURC : aire sous la courbe risque-couverture, les pixels étant acceptés du moins au plus incertain ; à score égal,
   on prend l'espérance sur un ordre aléatoire (les ex æquo n'avantagent ni ne pénalisent la méthode).
 - E-AURC : AURC moins celle d'un détecteur parfait qui ferait les mêmes erreurs (Geifman et al., arXiv:1805.08206).
@@ -26,7 +31,8 @@ import numpy as np
 from scipy.special import digamma
 
 N_CASES_ECE = 15
-N_CASES_SCORE = 1000
+N_CASES_SCORE = 2000
+EPS_SCORE = 1e-12  # en dessous, cases quasi linéaires ; au-dessus, 1,4 % d'écart relatif entre deux cases
 N_CASES_PROBA = 100
 # Tuile « mauvaise » (P2, docs/protocoles-experimentaux.md) : F1 de la classe d'intérêt < SEUIL_F1_TUILE, calculé
 # seulement si cette classe couvre au moins PART_MIN_CLASSE des pixels valides dans la vérité ou la prédiction.
@@ -108,8 +114,19 @@ def histogramme_score(score: np.ndarray, erreur: np.ndarray, n_cases: int = N_CA
     if s.size and (np.isnan(s).any() or s.min() < 0 or s.max() > 1):
         raise ValueError("score d'incertitude hors de [0, 1]")
     e = np.asarray(erreur, dtype=bool).ravel()
-    i = np.clip((s * n_cases).astype(np.int64), 0, n_cases - 1)
+    i = case_score(s, n_cases)
     return np.stack([np.bincount(i[~e], minlength=n_cases), np.bincount(i[e], minlength=n_cases)])
+
+
+def case_score(score: np.ndarray, n_cases: int = N_CASES_SCORE, eps: float = EPS_SCORE) -> np.ndarray:
+    """Case de chaque score de ``[0, 1]`` : ``floor(n · log(1 + s/eps) / log(1 + 1/eps))``, croissante en s."""
+    g = np.log1p(np.asarray(score, dtype=np.float64) / eps) / np.log1p(1.0 / eps)
+    return np.clip((g * n_cases).astype(np.int64), 0, n_cases - 1)
+
+
+def centre_case(i: np.ndarray, n_cases: int = N_CASES_SCORE, eps: float = EPS_SCORE) -> np.ndarray:
+    """Score au milieu (dans l'échelle de ``case_score``) de la case ``i`` : réciproque de ``case_score``."""
+    return eps * np.expm1((np.asarray(i, dtype=np.float64) + 0.5) / n_cases * np.log1p(1.0 / eps))
 
 
 def _harmonique(n: np.ndarray) -> np.ndarray:

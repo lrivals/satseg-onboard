@@ -14,6 +14,7 @@ import tifffile
 import torch
 from torch import nn
 
+from satseg import metriques as M
 from satseg import entrainer as E
 from satseg import incertitude as I
 from satseg import reprise
@@ -366,7 +367,7 @@ def test_produire_chaque_methode(tmp_path, donnees, methode):
     n = len(so["ids"])
     assert so["confusion"].sum() == so["n_valides"].sum() == n * (H * H - 3)
     for s in attendus:
-        assert so[f"score_{s}"].shape == (n, 2, 1000) and so[f"score_{s}"].sum() == so["n_valides"].sum()
+        assert so[f"score_{s}"].shape == (n, 2, M.N_CASES_SCORE) and so[f"score_{s}"].sum() == so["n_valides"].sum()
         assert ((0 <= so[f"moyen_{s}"]) & (so[f"moyen_{s}"] <= 1)).all()
 
 

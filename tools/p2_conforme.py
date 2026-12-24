@@ -119,8 +119,11 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
 
     exp = a.experiences / a.nom
-    schema = json.loads((exp / "resultats.json").read_text())["config"]["schema"]
-    splits = E.SPLITS_EVAL[schema]
+    config = json.loads((exp / "resultats.json").read_text())["config"]
+    schema = config["schema"]
+    splits = E.SPLITS_EVAL_JEU[config.get("jeu", "sen1floods11")][schema]
+    if splits[-1] in ("val", "test"):
+        raise SystemExit(f"{a.nom} : aucun split hors distribution dans le schéma {schema!r}, P2 ne s'applique pas")
     if not all((exp / "sorties" / f"{s}.npz").is_file() for s in splits):
         produire(a.nom, a.checkpoints, a.experiences, threads=a.threads)
     sorties = {s: charger_sorties(exp / "sorties" / f"{s}.npz") for s in splits}

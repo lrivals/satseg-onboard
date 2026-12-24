@@ -90,3 +90,71 @@ def test_augmentation_garde_image_et_cible_alignees():
 def test_schema_inconnu_refuse():
     with pytest.raises(ValueError):
         E.Config(schema="aleatoire")
+
+
+# ---------------------------------------------------------------- CloudSEN12+ (synthétique, 4 bandes, 4 classes)
+
+CS = [Tuile(f"ROI_0000{i}__2019010{j}T1", "train", "SA") for i in range(1, 3) for j in range(1, 3)] + [
+    Tuile("ROI_00005__20190101T1", "val", "EU"), Tuile("ROI_00006__20190101T1", "test", "AF"),
+    Tuile("ROI_00007__20190101T1", "test_region", "OC"), Tuile("ROI_00008__20190101T1", "test_region", "OC")]
+
+
+@pytest.fixture
+def donnees_cs(tmp_path: Path):
+    import warnings
+
+    import rasterio
+
+    warnings.filterwarnings("ignore", category=rasterio.errors.NotGeoreferencedWarning)
+    rng = np.random.default_rng(0)
+    dossier = {"train": "train", "val": "validation", "test": "test", "test_region": "test"}
+    noms = ("B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B8A", "B09", "B10", "B11", "B12")
+    for t in CS:
+        d = tmp_path / "raw" / "509" / dossier[t.split] / t.id
+        d.mkdir(parents=True)
+        img = rng.integers(1, 3000, (13, H, H)).astype(np.uint16)
+        cible = np.digitize(img[7], [750, 1500, 2250]).astype(np.uint8)   # la classe suit la bande B8
+        with rasterio.open(d / "s2l1c.tif", "w", driver="GTiff", width=H, height=H, count=13, dtype="uint16") as r:
+            r.write(img)
+            for i, n in enumerate(noms, 1):
+                r.set_band_description(i, n)
+        with rasterio.open(d / "target.tif", "w", driver="GTiff", width=H, height=H, count=1, dtype="uint8") as r:
+            r.write(cible, 1)
+    S.ecrire(CS, tmp_path / "splits" / "cloudsen12_region.csv", S.REGION_CLOUDSEN12)
+    return tmp_path
+
+
+@pytest.mark.filterwarnings("ignore::rasterio.errors.NotGeoreferencedWarning")
+def test_cloudsen12_entrainement_et_incertitude(donnees_cs):
+    from satseg import incertitude as I
+
+    cfg = config(donnees_cs, jeu="cloudsen12")
+    assert cfg.bandes == ("B2", "B3", "B4", "B8") and E.Config(jeu="cloudsen12").nom == "unet_cs12_region_g0"
+    r = E.entrainer(cfg, donnees_cs / "ck", donnees_cs / "exp")
+    assert set(r["splits"]) == {"val", "test", "test_region"} and "meilleure_val_miou" in r
+    region = r["splits"]["test_region"]
+    assert region["n_tuiles"] == 2 and set(region["par_groupe"]) == {"ROI_00007", "ROI_00008"}
+    assert len(region["iou_par_classe"]) == 4 and "iou_eau" not in region
+    assert all("val_miou" in h for h in r["historique"])
+    u = I.produire("essai", donnees_cs / "ck", donnees_cs / "exp", threads=1)
+    assert u["jeu"] == "cloudsen12" and set(u["splits"]) == {"val", "test", "test_region"}
+    so = I.charger_sorties(donnees_cs / "exp" / "essai" / "sorties" / "test_region.npz")
+    assert so["confusion"].shape == (2, 4, 4)
+
+
+def test_jeu_inconnu_refuse():
+    with pytest.raises(ValueError, match="jeu"):
+        E.Config(jeu="landsat")
+
+
+def test_checkpoint_sans_champ_jeu_reprend(donnees):
+    """Un checkpoint d'avant ``--jeu`` (config sans le champ) reprend comme Sen1Floods11."""
+    from satseg import reprise
+
+    assert lancer(donnees, "ancien", arret_apres=1) is None
+    ck = donnees / "ancien" / "ck" / "essai" / "reprise.pt"
+    etat = reprise.charger(ck)
+    del etat["config"]["jeu"]
+    torch.save(etat, ck)
+    r = lancer(donnees, "ancien")
+    assert r is not None and len(r["historique"]) == 3 and "iou_eau" in r["splits"]["test"]

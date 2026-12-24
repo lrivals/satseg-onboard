@@ -1,8 +1,14 @@
-"""Entraînement FP32 du U-Net compact sur Sen1Floods11 (T20), à graine fixée et reprenable.
+"""Entraînement FP32 du U-Net compact sur Sen1Floods11 ou CloudSEN12+ (T20), à graine fixée et reprenable.
 
     python -m satseg.entrainer --schema officiel --graine 0     # comparaison avec la littérature (test officiel)
     python -m satseg.entrainer --schema region --graine 0       # protocole du projet (test hors région)
     python -m satseg.entrainer --schema region --graine 0 --methode ssn    # méthodes de T23 (L5)
+    python -m satseg.entrainer --jeu cloudsen12 --graine 0      # conclusion de l'axe A (P1), 4 bandes
+
+``--jeu`` : ``sen1floods11`` (défaut ; 13 bandes, eau contre sec, noms ``unet_s1f11_…``) ou ``cloudsen12``
+(4 bandes B2, B3, B4, B8 ; clair, nuage épais, nuage fin, ombre ; noms ``unet_cs12_…``). Le meilleur modèle se
+choisit sur la val par l'IoU de l'eau pour Sen1Floods11, par la mIoU des 4 classes pour CloudSEN12+ (``CRITERE``).
+Poids des classes de la perte : ``(1, poids_eau)`` pour Sen1Floods11, tous à 1 pour CloudSEN12+.
 
 ``--methode`` (``satseg.modeles.methodes``) : ``base`` (défaut, le U-Net seul : noms et comportement de L3
 inchangés), ``evidentielle``, ``ssn`` ou ``multi``. Hors ``base``, le nom d'expérience inclut la méthode
@@ -41,10 +47,16 @@ from satseg.modeles import methodes as MT
 from satseg.modeles.unet import LARGEURS, nombre_parametres, operations_par_pixel
 
 RACINE = Path(__file__).resolve().parents[2]
-SPLITS_EVAL = {"region": ("val", "test", "test_region"), "officiel": ("val", "test", "bolivia")}
+JEUX = {"sen1floods11": J.Sen1Floods11, "cloudsen12": J.CloudSEN12}
+PREFIXES = {"sen1floods11": "unet_s1f11", "cloudsen12": "unet_cs12"}
+BANDES_DEFAUT = {"sen1floods11": J.BANDES_S2, "cloudsen12": J.BANDES_4}
+CRITERE = {"sen1floods11": "iou_eau", "cloudsen12": "miou"}  # choix du meilleur modèle sur la val
+SPLITS_EVAL_JEU = {"sen1floods11": {"region": ("val", "test", "test_region"), "officiel": ("val", "test", "bolivia")},
+                   "cloudsen12": {"region": ("val", "test", "test_region"), "officiel": ("val", "test")}}
+SPLITS_EVAL = SPLITS_EVAL_JEU["sen1floods11"]
 # Champs ajoutés à la configuration après L3, avec la valeur qui reproduit L3 : un checkpoint plus ancien, qui ne les
 # a pas, reprend sans être pris pour une autre configuration.
-AJOUTS_CONFIG = {"methode": "base", "options": {}}
+AJOUTS_CONFIG = {"methode": "base", "options": {}, "jeu": "sen1floods11"}
 
 
 @dataclass
@@ -52,7 +64,7 @@ class Config:
     nom: str = ""
     schema: str = "region"
     graine: int = 0
-    bandes: tuple[str, ...] = J.BANDES_S2
+    bandes: tuple[str, ...] | None = None  # None : BANDES_DEFAUT[jeu]
     largeurs: tuple[int, ...] = LARGEURS
     epochs: int = 30
     lot: int = 8
@@ -66,19 +78,35 @@ class Config:
     donnees: dict = field(default_factory=dict)  # racine, dossier_splits (tests sur données synthétiques)
     methode: str = "base"
     options: dict = field(default_factory=dict)  # complétées par MT.OPTIONS_DEFAUT[methode]
+    jeu: str = "sen1floods11"
 
     def __post_init__(self):
-        if self.schema not in SPLITS_EVAL:
+        if self.jeu not in JEUX:
+            raise ValueError(f"jeu {self.jeu!r} inconnu : {sorted(JEUX)}")
+        if self.schema not in SPLITS_EVAL_JEU[self.jeu]:
             raise ValueError(f"schéma {self.schema!r} inconnu")
-        self.bandes, self.largeurs = tuple(self.bandes), tuple(self.largeurs)
+        self.bandes = tuple(BANDES_DEFAUT[self.jeu] if self.bandes is None else self.bandes)
+        self.largeurs = tuple(self.largeurs)
         self.donnees = {k: str(v) for k, v in self.donnees.items()}  # chemins en texte : config sérialisable
         self.options = MT.options_completes(self.methode, self.options)
         suffixe = "" if self.methode == "base" else f"_{self.methode}"
-        self.nom = self.nom or f"unet_s1f11_{self.schema}{suffixe}_g{self.graine}"
+        self.nom = self.nom or f"{PREFIXES[self.jeu]}_{self.schema}{suffixe}_g{self.graine}"
 
 
 def _chemins(cfg: Config) -> dict:
     return {k: Path(v) for k, v in cfg.donnees.items()}
+
+
+def jeu_de(cfg: Config, split: str, normalisation: J.Normalisation | None, **kw) -> J.JeuTuiles:
+    """Le split ``split`` du jeu de la configuration (schéma, bandes et chemins de ``cfg``)."""
+    return JEUX[cfg.jeu](split, normalisation, schema=cfg.schema, bandes=cfg.bandes, **_chemins(cfg), **kw)
+
+
+def poids_classes(cfg: Config, n_classes: int) -> torch.Tensor:
+    """Poids de la perte par classe : ``(1, poids_eau)`` pour Sen1Floods11, uniformes sinon."""
+    if cfg.jeu == "sen1floods11":
+        return torch.tensor([1.0, cfg.poids_eau])
+    return torch.ones(n_classes)
 
 
 def _graines(g: int) -> None:
@@ -118,7 +146,7 @@ def evaluer(modele: nn.Module, jeu: J.JeuTuiles, methode: str = "base", options:
         x = jeu[i]
         image = x["image"][None].to(appareil)
         if methode == "base":
-            proba = torch.softmax(modele(image), 1)[0].cpu().numpy()
+            proba = torch.softmax(modele(image).double(), 1)[0].cpu().numpy()  # float64, comme satseg.incertitude
         else:
             gen = torch.Generator().manual_seed(i)
             proba = MT.predire(methode, modele, image, options, gen)["proba"][0].double().cpu().numpy()
@@ -129,7 +157,8 @@ def evaluer(modele: nn.Module, jeu: J.JeuTuiles, methode: str = "base", options:
 
     def resume(c: M.Comptes) -> dict:
         iou = M.iou_par_classe(c.confusion)
-        return c.resume() | dict(iou_sec=float(iou[0]), iou_eau=float(iou[1]))
+        r = c.resume() | dict(iou_par_classe=[float(v) for v in iou])
+        return r | (dict(iou_sec=float(iou[0]), iou_eau=float(iou[1])) if isinstance(jeu, J.Sen1Floods11) else {})
 
     total = sum(par_groupe.values(), M.Comptes(jeu.n_classes))
     return dict(n_tuiles=len(jeu), **resume(total),
@@ -151,15 +180,15 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
     ck_dir, exp_dir = Path(dossier_checkpoints) / cfg.nom, Path(dossier_experiences) / cfg.nom
     ck, meilleur = ck_dir / "reprise.pt", ck_dir / "meilleur.pt"
 
-    brut = J.Sen1Floods11("train", None, cfg.schema, cfg.bandes, **_chemins(cfg))
-    norm = J.normalisation_train(brut, graine=cfg.graine)
-    train = J.Sen1Floods11("train", norm, cfg.schema, cfg.bandes, taille_recadrage=cfg.recadrage, **_chemins(cfg))
-    val = J.Sen1Floods11("val", norm, cfg.schema, cfg.bandes, **_chemins(cfg))
+    norm = J.normalisation_train(jeu_de(cfg, "train", None), graine=cfg.graine)
+    train = jeu_de(cfg, "train", norm, taille_recadrage=cfg.recadrage)
+    val = jeu_de(cfg, "val", norm)
+    critere = CRITERE[cfg.jeu]
 
     modele = MT.construire(cfg.methode, len(cfg.bandes), train.n_classes, cfg.largeurs, cfg.options).to(appareil)
     opt = torch.optim.AdamW(modele.parameters(), lr=cfg.lr, weight_decay=cfg.decroissance)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=cfg.epochs)
-    perte = MT.Perte(cfg.methode, train.n_classes, torch.tensor([1.0, cfg.poids_eau], device=appareil), cfg.options)
+    perte = MT.Perte(cfg.methode, train.n_classes, poids_classes(cfg, train.n_classes).to(appareil), cfg.options)
 
     config = json.loads(json.dumps(asdict(cfg)))  # tuples -> listes, comme relu depuis le checkpoint
     epoch0, config_ck = reprise.reprendre(ck, modele, opt, sched, map_location=appareil)
@@ -193,9 +222,9 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
         ligne = dict(epoch=epoch, perte=somme / max(n, 1), lr=opt.param_groups[0]["lr"], duree_s=time.time() - t0)
         if (epoch + 1) % cfg.eval_chaque == 0 or epoch + 1 == cfg.epochs:
             r = evaluer(modele, val, cfg.methode, cfg.options)
-            ligne |= dict(val_iou_eau=r["iou_eau"], val_miou=r["miou"])
-            if r["iou_eau"] > meilleure_iou:
-                meilleure_iou = r["iou_eau"]
+            ligne |= {f"val_{critere}": r[critere], "val_miou": r["miou"]}
+            if r[critere] > meilleure_iou:
+                meilleure_iou = r[critere]
                 ck_dir.mkdir(parents=True, exist_ok=True)
                 torch.save({k: v.detach().cpu().clone() for k, v in modele.state_dict().items()}, meilleur)
         historique.append(ligne)
@@ -204,13 +233,13 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
         faites += 1
 
     modele.load_state_dict(torch.load(meilleur, weights_only=True, map_location=appareil))
-    evaluees = [h for h in historique if "val_iou_eau" in h]
-    resultats = dict(config=config, normalisation=norm.vers_dict(), parametres=nombre_parametres(modele),
-                     mac_par_pixel=operations_par_pixel(modele, len(cfg.bandes)), meilleure_val_iou_eau=meilleure_iou,
-                     epoch_retenue=max(evaluees, key=lambda h: h["val_iou_eau"])["epoch"], historique=historique,
-                     splits={s: evaluer(modele, J.Sen1Floods11(s, norm, cfg.schema, cfg.bandes, **_chemins(cfg)),
-                                        cfg.methode, cfg.options)
-                             for s in SPLITS_EVAL[cfg.schema]})
+    evaluees = [h for h in historique if f"val_{critere}" in h]
+    resultats = {"config": config, "normalisation": norm.vers_dict(), "parametres": nombre_parametres(modele),
+                 "mac_par_pixel": operations_par_pixel(modele, len(cfg.bandes)),
+                 f"meilleure_val_{critere}": meilleure_iou,
+                 "epoch_retenue": max(evaluees, key=lambda h: h[f"val_{critere}"])["epoch"], "historique": historique,
+                 "splits": {s: evaluer(modele, jeu_de(cfg, s, norm), cfg.methode, cfg.options)
+                            for s in SPLITS_EVAL_JEU[cfg.jeu][cfg.schema]}}
     exp_dir.mkdir(parents=True, exist_ok=True)
     (exp_dir / "resultats.json").write_text(json.dumps(resultats, indent=1, ensure_ascii=False))
     return resultats
@@ -227,7 +256,8 @@ def choisir_appareil(choix: str = "auto") -> str:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--schema", default="region", choices=sorted(SPLITS_EVAL))
+    p.add_argument("--jeu", default="sen1floods11", choices=sorted(JEUX))
+    p.add_argument("--schema", default="region", choices=sorted({s for d in SPLITS_EVAL_JEU.values() for s in d}))
     p.add_argument("--graine", type=int, default=0)
     p.add_argument("--epochs", type=int, default=Config.epochs)
     p.add_argument("--threads", type=int, default=int(os.environ.get("OMP_NUM_THREADS", Config.threads)))
@@ -238,10 +268,15 @@ def main(argv: list[str] | None = None) -> int:
                    help="auto : cuda si disponible ; hors configuration (le nom et la reprise n'en dépendent pas)")
     a = p.parse_args(argv)
     r = entrainer(Config(nom=a.nom, schema=a.schema, graine=a.graine, epochs=a.epochs, threads=a.threads,
-                         largeurs=tuple(a.largeurs), methode=a.methode), appareil=choisir_appareil(a.appareil))
+                         largeurs=tuple(a.largeurs), methode=a.methode, jeu=a.jeu),
+                  appareil=choisir_appareil(a.appareil))
     for s, v in r["splits"].items():
-        groupes = ", ".join(f"{g} {100 * x['iou_eau']:.1f}" for g, x in v["par_groupe"].items())
-        print(f"{s}: IoU eau {100 * v['iou_eau']:.1f} %, mIoU {100 * v['miou']:.1f} % | {groupes}")
+        if a.jeu == "sen1floods11":
+            groupes = ", ".join(f"{g} {100 * x['iou_eau']:.1f}" for g, x in v["par_groupe"].items())
+            print(f"{s}: IoU eau {100 * v['iou_eau']:.1f} %, mIoU {100 * v['miou']:.1f} % | {groupes}")
+        else:
+            classes = ", ".join(f"{c} {100 * x:.1f}" for c, x in zip(J.CloudSEN12.classes, v["iou_par_classe"]))
+            print(f"{s}: mIoU {100 * v['miou']:.1f} % | IoU {classes} | {len(v['par_groupe'])} sites")
     return 0
 
 
