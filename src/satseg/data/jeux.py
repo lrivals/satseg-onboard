@@ -208,8 +208,12 @@ class CloudSEN12(JeuTuiles):
     donnée). La bordure de remplissage (lignes et colonnes ≥ ``taille_utile``) vaut 0, c'est-à-dire « clair » dans
     la cible : elle est masquée.
 
-    Pas encore vérifié sur les données réelles (téléchargement T12b incomplet) : seulement sur des fichiers
-    synthétiques de même structure.
+    Les CSV de split comptent aussi les 847 patchs ``high`` 2000 × 2000, rangés sous ``2000/`` et non téléchargés
+    par défaut : ils sont écartés d'après ``real_proj_shape`` de ``cloudsen12_l1c_meta.parquet`` (racine du jeu),
+    leur nombre est dans ``ecartes_2000``. Un patch 509 absent reste une erreur.
+
+    Vérifié le 24/12/2026 sur les 10 000 patchs réels : noms de bandes ``B01``…``B12`` et ``B8A``, bordure nulle sur
+    les lignes et colonnes 509 à 511 (en bas et à droite), cible dans {0, 1, 2, 3}.
     """
 
     n_classes = 4
@@ -230,6 +234,9 @@ class CloudSEN12(JeuTuiles):
         # rasterio lit les bandes numérotées à partir de 1 ; le fichier les nomme B01, B02… B8A…
         self._noms_fichier = tuple(b if b == "B8A" else f"B{int(b[1:]):02d}" for b in bandes)
         tuiles = tuiles_du_split("cloudsen12", split, schema, dossier_splits, ids)
+        grands = self.ids_hors_509(Path(racine))
+        self.ecartes_2000 = sum(t.id in grands for t in tuiles)
+        tuiles = [t for t in tuiles if t.id not in grands]
         self._dossier = {}
         for d in self.DOSSIERS:
             if (self.racine / d).is_dir():
@@ -239,6 +246,17 @@ class CloudSEN12(JeuTuiles):
             raise FileNotFoundError(f"{len(manquantes)} patch(s) du split {split!r} absents de {self.racine}, "
                                     f"par exemple {manquantes[0]} (téléchargement incomplet ?)")
         super().__init__(tuiles, split, bandes, normalisation, taille_recadrage, graine)
+
+    @staticmethod
+    def ids_hors_509(racine: Path) -> set[str]:
+        """Ids des patchs dont l'image d'origine n'est pas en 509 × 509 (vide sans fichier de métadonnées)."""
+        meta = racine / "cloudsen12_l1c_meta.parquet"
+        if not meta.is_file():
+            return set()
+        import pandas as pd
+
+        m = pd.read_parquet(meta, columns=["tortilla:id", "real_proj_shape"])
+        return set(m.loc[m["real_proj_shape"].astype(str) != "509", "tortilla:id"])
 
     def groupe(self, t: Tuile) -> str:
         return t.id.split("__")[0]

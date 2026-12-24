@@ -26,7 +26,7 @@ Protocoles, critères d'arrêt fixés avant mesure et lots d'implémentation : [
 | T10 | ✅ Lire licences et accès de Sen1Floods11, CloudSEN12+, 95-Cloud, WorldFloods, FLAIR, PASTIS ; noter dans `docs/donnees.md` | @ia | M |
 | T11 | ✅ Environnement Python (PyTorch, Brevitas, rasterio, torchgeo) aux versions figées | @ia | S |
 | T12 | ✅ Télécharger Sen1Floods11 (images et masques) dans `data/raw/` | @ia | M |
-| T12b | Télécharger CloudSEN12+ dans `data/raw/` (patchs `high` seulement, voir `docs/donnees.md`) ; en file de calcul | @ia | M |
+| T12b | ✅ Télécharger CloudSEN12+ dans `data/raw/` (patchs `high` seulement, voir `docs/donnees.md`) ; en file de calcul. Fait le 23/12 : 10 000 patchs 509, sans échec | @ia | M |
 | T13 | ✅ Split par région pour chacun des deux jeux : une région entière tenue à l'écart pour le test, avec un test qui refuse une tuile présente dans deux splits | @ia | S |
 | T14 | ✅ Statistiques des deux jeux (images de CloudSEN12+ comptées par le cron à leur arrivée) : bandes, classes, déséquilibre, tuiles sans label (compléter `tools/stats_donnees.py` et `docs/rapport-donnees/`) | @ia | S |
 | T15 | ✅ Archives Drive des jeux (skill drive-data-archives ; Sen1Floods11 envoyé, CloudSEN12+ après T12b) et gabarit de notebook Colab avec reprise | @ia | M |
@@ -36,7 +36,7 @@ Protocoles, critères d'arrêt fixés avant mesure et lots d'implémentation : [
 
 | Id | Tâche | Qui | Taille |
 |---|---|---|---|
-| T20 | U-Net compact sans attention, FP32 : mIoU sur validation et sur la région tenue à l'écart | @ia | M |
+| T20 | ✅ U-Net compact sans attention, FP32 : mIoU sur validation et sur la région tenue à l'écart. Sen1Floods11 : IoU eau 84,4 % sur le test officiel (MNDWI 68,3 %) ; hors région Bolivie 81,1 %, Paraguay 65,3 % (`docs/protocoles-experimentaux.md`, section 2) | @ia | M |
 | T21 | Métriques communes : mIoU, ECE, AUROC de détection d'erreurs, courbe risque-couverture, au pixel et à l'image, avec tests | @ia | M |
 | T22 | Scores d'incertitude sans réentraînement : 1 − probabilité maximale, entropie | @ia | S |
 | T23 | Méthodes entraînées : SSN, tête évidentielle, sorties multiples | @ia | L |
