@@ -77,3 +77,15 @@ def test_reprendre_absent(tmp_path):
     assert reprendre(tmp_path / "rien.pt", modele, opt, sched) == (0, None)
     assert all(torch.equal(a, b) for a, b in zip(avant, modele.parameters()))
     assert charger(tmp_path / "rien.pt") is None
+
+
+def test_reprendre_vers_un_autre_appareil(tmp_path):
+    """Reprise d'un modèle placé hors CPU (GPU sur Colab) : le checkpoint est lu sur CPU, car les états
+    aléatoires de torch doivent rester des ByteTensor CPU ; poids et optimiseur rejoignent l'appareil du modèle
+    au chargement. Ici « meta » tient lieu d'appareil non CPU : un checkpoint lu vers lui ne se recharge pas."""
+    ck = tmp_path / "checkpoint.pt"
+    _graine(0)
+    _entrainer(ck, *_objets(), jusqua=1)
+    modele, opt, sched = _objets()
+    assert reprendre(ck, modele, opt, sched, map_location="meta")[0] == 1
+    assert all(p.device.type == "cpu" for p in modele.parameters())
