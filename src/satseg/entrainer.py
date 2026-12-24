@@ -10,6 +10,13 @@
 choisit sur la val par l'IoU de l'eau pour Sen1Floods11, par la mIoU des 4 classes pour CloudSEN12+ (``CRITERE``).
 Poids des classes de la perte : ``(1, poids_eau)`` pour Sen1Floods11, tous à 1 pour CloudSEN12+.
 
+QAT (T30, ``satseg.quantif``) : ``--bits 8`` ou ``--bits 4`` avec ``--depuis <expérience FP32>`` part des poids
+``meilleur.pt`` et de la normalisation de cette expérience (même jeu, schéma, méthode, bandes et largeurs), calibre
+les échelles d'activation sur ``LOTS_CALIBRATION`` lots du train, puis affine (par défaut 10 époques à lr 1e-4).
+Nom : ``<nom FP32>_int8`` ou ``_int4``.
+
+    python -m satseg.entrainer --schema region --graine 0 --bits 4 --depuis unet_s1f11_region_g0
+
 ``--methode`` (``satseg.modeles.methodes``) : ``base`` (défaut, le U-Net seul : noms et comportement de L3
 inchangés), ``evidentielle``, ``ssn`` ou ``multi``. Hors ``base``, le nom d'expérience inclut la méthode
 (``unet_s1f11_region_ssn_g0``).
@@ -41,6 +48,7 @@ from torch import nn
 from torch.utils.data import DataLoader, RandomSampler
 
 from satseg import metriques as M
+from satseg import quantif as Q
 from satseg import reprise
 from satseg.data import jeux as J
 from satseg.modeles import methodes as MT
@@ -56,7 +64,9 @@ SPLITS_EVAL_JEU = {"sen1floods11": {"region": ("val", "test", "test_region"), "o
 SPLITS_EVAL = SPLITS_EVAL_JEU["sen1floods11"]
 # Champs ajoutés à la configuration après L3, avec la valeur qui reproduit L3 : un checkpoint plus ancien, qui ne les
 # a pas, reprend sans être pris pour une autre configuration.
-AJOUTS_CONFIG = {"methode": "base", "options": {}, "jeu": "sen1floods11"}
+AJOUTS_CONFIG = {"methode": "base", "options": {}, "jeu": "sen1floods11", "bits": 32, "depuis": ""}
+LOTS_CALIBRATION = 16
+QAT_DEFAUT = dict(epochs=10, lr=1e-4)  # affinage court depuis les poids FP32 (CLI, si --bits < 32)
 
 
 @dataclass
@@ -79,10 +89,16 @@ class Config:
     methode: str = "base"
     options: dict = field(default_factory=dict)  # complétées par MT.OPTIONS_DEFAUT[methode]
     jeu: str = "sen1floods11"
+    bits: int = 32  # 32 : FP32 ; 8 ou 4 : QAT Brevitas (satseg.quantif)
+    depuis: str = ""  # expérience FP32 dont la QAT part
 
     def __post_init__(self):
         if self.jeu not in JEUX:
             raise ValueError(f"jeu {self.jeu!r} inconnu : {sorted(JEUX)}")
+        if self.bits not in Q.PRECISIONS:
+            raise ValueError(f"précision {self.bits} bits inconnue : {Q.PRECISIONS}")
+        if (self.bits < 32) != bool(self.depuis):
+            raise ValueError("la QAT (--bits 8 ou 4) part d'une expérience FP32 (--depuis), et seulement elle")
         if self.schema not in SPLITS_EVAL_JEU[self.jeu]:
             raise ValueError(f"schéma {self.schema!r} inconnu")
         self.bandes = tuple(BANDES_DEFAUT[self.jeu] if self.bandes is None else self.bandes)
@@ -90,7 +106,8 @@ class Config:
         self.donnees = {k: str(v) for k, v in self.donnees.items()}  # chemins en texte : config sérialisable
         self.options = MT.options_completes(self.methode, self.options)
         suffixe = "" if self.methode == "base" else f"_{self.methode}"
-        self.nom = self.nom or f"{PREFIXES[self.jeu]}_{self.schema}{suffixe}_g{self.graine}"
+        suffixe_bits = "" if self.bits == 32 else f"_int{self.bits}"
+        self.nom = self.nom or f"{PREFIXES[self.jeu]}_{self.schema}{suffixe}_g{self.graine}{suffixe_bits}"
 
 
 def _chemins(cfg: Config) -> dict:
@@ -100,6 +117,41 @@ def _chemins(cfg: Config) -> dict:
 def jeu_de(cfg: Config, split: str, normalisation: J.Normalisation | None, **kw) -> J.JeuTuiles:
     """Le split ``split`` du jeu de la configuration (schéma, bandes et chemins de ``cfg``)."""
     return JEUX[cfg.jeu](split, normalisation, schema=cfg.schema, bandes=cfg.bandes, **_chemins(cfg), **kw)
+
+
+def depart_fp32(cfg: Config, dossier_checkpoints: Path, dossier_experiences: Path) -> tuple[dict, J.Normalisation]:
+    """Poids ``meilleur.pt`` et normalisation de l'expérience FP32 ``cfg.depuis``, après contrôle qu'elle est
+    entraînée sur les mêmes données avec le même réseau."""
+    r = json.loads((Path(dossier_experiences) / cfg.depuis / "resultats.json").read_text())
+    fp = AJOUTS_CONFIG | r["config"]
+    champs = ("jeu", "schema", "methode", "options", "bandes", "largeurs")  # pas les chemins : PC ou Colab
+    ecarts = [c for c in champs if json.loads(json.dumps(getattr(cfg, c))) != fp[c]]
+    if fp["bits"] != 32 or ecarts:
+        raise ValueError(f"{cfg.depuis} ne peut pas servir de départ FP32 (écarts : {ecarts or ['bits']})")
+    etat = torch.load(Path(dossier_checkpoints) / cfg.depuis / "meilleur.pt", weights_only=True, map_location="cpu")
+    return etat, J.Normalisation.depuis_dict(r["normalisation"])
+
+
+def rattacher_optimiseur(opt: torch.optim.Optimizer, modele: nn.Module) -> int:
+    """Fait pointer l'optimiseur sur les paramètres actuels du modèle, avec leur état ; renvoie le nombre de
+    paramètres rattachés. Brevitas remplace ses paramètres d'échelle par de nouveaux objets à chaque
+    ``load_state_dict`` : sans cela, après une reprise, l'optimiseur mettrait à jour des copies détachées et les
+    échelles d'activation de la QAT ne bougeraient plus."""
+    nouveaux = list(modele.parameters())
+    anciens = [p for g in opt.param_groups for p in g["params"]]
+    if len(anciens) != len(nouveaux):
+        raise ValueError(f"optimiseur à {len(anciens)} paramètres, modèle à {len(nouveaux)}")
+    paires = dict(zip(map(id, anciens), nouveaux))
+    n = 0
+    for g in opt.param_groups:
+        for i, a in enumerate(g["params"]):
+            nv = paires[id(a)]
+            if nv is not a:
+                g["params"][i] = nv
+                if a in opt.state:
+                    opt.state[nv] = opt.state.pop(a)
+                n += 1
+    return n
 
 
 def poids_classes(cfg: Config, n_classes: int) -> torch.Tensor:
@@ -180,18 +232,32 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
     ck_dir, exp_dir = Path(dossier_checkpoints) / cfg.nom, Path(dossier_experiences) / cfg.nom
     ck, meilleur = ck_dir / "reprise.pt", ck_dir / "meilleur.pt"
 
-    norm = J.normalisation_train(jeu_de(cfg, "train", None), graine=cfg.graine)
+    if cfg.bits < 32:
+        etat_fp32, norm = depart_fp32(cfg, dossier_checkpoints, dossier_experiences)
+    else:
+        norm = J.normalisation_train(jeu_de(cfg, "train", None), graine=cfg.graine)
     train = jeu_de(cfg, "train", norm, taille_recadrage=cfg.recadrage)
     val = jeu_de(cfg, "val", norm)
     critere = CRITERE[cfg.jeu]
 
-    modele = MT.construire(cfg.methode, len(cfg.bandes), train.n_classes, cfg.largeurs, cfg.options).to(appareil)
+    modele = Q.construire(cfg.methode, len(cfg.bandes), train.n_classes, cfg.largeurs, cfg.options, cfg.bits)
+    modele = modele.to(appareil)
+    if cfg.bits < 32:
+        # Toujours fait, même avant une reprise (qui écrase ensuite poids et échelles) : les échelles d'activation
+        # existent ainsi avant la création de l'optimiseur. Lots tirés d'un générateur propre, hors des époques.
+        Q.charger_fp32(modele, etat_fp32)
+        train.rng = np.random.default_rng([cfg.graine, 1_000_003])
+        gen_cal = torch.Generator().manual_seed(cfg.graine + 7_777_777)
+        cal = DataLoader(train, batch_size=cfg.lot, sampler=RandomSampler(
+            train, num_samples=LOTS_CALIBRATION * cfg.lot, generator=gen_cal))
+        Q.calibrer(modele, (lot["image"] for lot in cal), appareil)
     opt = torch.optim.AdamW(modele.parameters(), lr=cfg.lr, weight_decay=cfg.decroissance)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=cfg.epochs)
     perte = MT.Perte(cfg.methode, train.n_classes, poids_classes(cfg, train.n_classes).to(appareil), cfg.options)
 
     config = json.loads(json.dumps(asdict(cfg)))  # tuples -> listes, comme relu depuis le checkpoint
     epoch0, config_ck = reprise.reprendre(ck, modele, opt, sched, map_location=appareil)
+    rattacher_optimiseur(opt, modele)
     if config_ck is not None and AJOUTS_CONFIG | config_ck != config:
         raise ValueError(f"le checkpoint {ck} vient d'une autre configuration : effacer ou changer --nom")
     extra = (reprise.charger(ck) or {}).get("extra", {}) if epoch0 else {}
@@ -259,7 +325,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--jeu", default="sen1floods11", choices=sorted(JEUX))
     p.add_argument("--schema", default="region", choices=sorted({s for d in SPLITS_EVAL_JEU.values() for s in d}))
     p.add_argument("--graine", type=int, default=0)
-    p.add_argument("--epochs", type=int, default=Config.epochs)
+    p.add_argument("--epochs", type=int, default=None, help=f"défaut : {Config.epochs}, {QAT_DEFAUT['epochs']} en QAT")
+    p.add_argument("--lr", type=float, default=None, help=f"défaut : {Config.lr}, {QAT_DEFAUT['lr']} en QAT")
+    p.add_argument("--bits", type=int, default=32, choices=Q.PRECISIONS)
+    p.add_argument("--depuis", default="", help="expérience FP32 de départ de la QAT (--bits 8 ou 4)")
     p.add_argument("--threads", type=int, default=int(os.environ.get("OMP_NUM_THREADS", Config.threads)))
     p.add_argument("--largeurs", type=int, nargs="+", default=list(LARGEURS))
     p.add_argument("--nom", default="")
@@ -267,8 +336,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--appareil", default="cpu", choices=("cpu", "cuda", "auto"),
                    help="auto : cuda si disponible ; hors configuration (le nom et la reprise n'en dépendent pas)")
     a = p.parse_args(argv)
-    r = entrainer(Config(nom=a.nom, schema=a.schema, graine=a.graine, epochs=a.epochs, threads=a.threads,
-                         largeurs=tuple(a.largeurs), methode=a.methode, jeu=a.jeu),
+    qat = a.bits < 32
+    epochs = a.epochs if a.epochs is not None else (QAT_DEFAUT["epochs"] if qat else Config.epochs)
+    lr = a.lr if a.lr is not None else (QAT_DEFAUT["lr"] if qat else Config.lr)
+    r = entrainer(Config(nom=a.nom, schema=a.schema, graine=a.graine, epochs=epochs, lr=lr, threads=a.threads,
+                         largeurs=tuple(a.largeurs), methode=a.methode, jeu=a.jeu, bits=a.bits, depuis=a.depuis),
                   appareil=choisir_appareil(a.appareil))
     for s, v in r["splits"].items():
         if a.jeu == "sen1floods11":

@@ -263,14 +263,16 @@ def _charger_experience(nom: str, dossier_checkpoints: Path | None, dossier_expe
                         appareil: str = "cpu"):
     """(configuration, normalisation, modèle chargé de ``meilleur.pt``) d'une expérience de ``satseg.entrainer``."""
     from satseg import entrainer as E
-    from satseg.modeles import methodes as MT
 
     ck = Path(dossier_checkpoints or E.RACINE / "checkpoints") / nom
     exp = Path(dossier_experiences or E.RACINE / "experiments") / nom
     r = json.loads((exp / "resultats.json").read_text())
     cfg = E.Config(**r["config"])
     norm = J.Normalisation.depuis_dict(r["normalisation"])
-    modele = MT.construire(cfg.methode, len(cfg.bandes), E.JEUX[cfg.jeu].n_classes, cfg.largeurs, cfg.options)
+    from satseg import quantif as Q
+
+    modele = Q.construire(cfg.methode, len(cfg.bandes), E.JEUX[cfg.jeu].n_classes, cfg.largeurs, cfg.options,
+                          cfg.bits)
     modele.load_state_dict(torch.load(ck / "meilleur.pt", weights_only=True, map_location="cpu"))
     return cfg, norm, modele.to(appareil).eval()
 
@@ -302,13 +304,15 @@ def produire(nom: str, dossier_checkpoints: Path | None = None, dossier_experien
     exp = Path(dossier_experiences or E.RACINE / "experiments") / nom
     predicteur = Predicteur(cfg.methode, modele, cfg.options, cfg.graine)
     return _passe(predicteur, lambda s: E.jeu_de(cfg, s, norm), E.SPLITS_EVAL_JEU[cfg.jeu][cfg.schema], exp,
-                  cfg.graine, dict(nom=nom, jeu=cfg.jeu, schema=cfg.schema, methode=cfg.methode,
+                  cfg.graine, dict(nom=nom, jeu=cfg.jeu, schema=cfg.schema, methode=cfg.methode, bits=cfg.bits,
                                    scores=list(SCORES + predicteur.scores_sup)))
 
 
 def nom_ensemble(noms: Sequence[str]) -> str:
-    """``unet_s1f11_region_g0`` … ``_g4`` → ``unet_s1f11_region_ensemble5``."""
-    return f"{noms[0].rsplit('_g', 1)[0]}_ensemble{len(noms)}"
+    """``unet_s1f11_region_g0`` … ``_g4`` → ``unet_s1f11_region_ensemble5`` ; ``…_g0_int4`` → ``…_ensemble5_int4``."""
+    prefixe, fin = noms[0].rsplit("_g", 1)
+    bits = fin.split("_", 1)[1] if "_" in fin else ""
+    return f"{prefixe}_ensemble{len(noms)}" + (f"_{bits}" if bits else "")
 
 
 def produire_ensemble(noms: Sequence[str], nom_sortie: str | None = None, dossier_checkpoints: Path | None = None,
@@ -322,8 +326,8 @@ def produire_ensemble(noms: Sequence[str], nom_sortie: str | None = None, dossie
     cfgs = [c for c, _, _ in charges]
     if any(c.methode != "base" for c in cfgs):
         raise ValueError("un ensemble réunit des modèles « base »")
-    if len({(c.jeu, c.schema, c.bandes, json.dumps(c.donnees, sort_keys=True)) for c in cfgs}) != 1:
-        raise ValueError("modèles d'ensemble de jeux, schémas, bandes ou données différents")
+    if len({(c.jeu, c.schema, c.bandes, c.bits, json.dumps(c.donnees, sort_keys=True)) for c in cfgs}) != 1:
+        raise ValueError("modèles d'ensemble de jeux, schémas, bandes, précisions ou données différents")
     if len({c.graine for c in cfgs}) != len(cfgs):
         raise ValueError("deux modèles de l'ensemble ont la même graine")
     cfg = cfgs[0]
@@ -331,7 +335,7 @@ def produire_ensemble(noms: Sequence[str], nom_sortie: str | None = None, dossie
     exp = Path(dossier_experiences or E.RACINE / "experiments") / nom_sortie
     predicteur = PredicteurEnsemble([(m, n) for _, n, m in charges])
     return _passe(predicteur, lambda s: E.jeu_de(cfg, s, None), E.SPLITS_EVAL_JEU[cfg.jeu][cfg.schema], exp, 0,
-                  dict(nom=nom_sortie, jeu=cfg.jeu, schema=cfg.schema, methode="ensemble", membres=list(noms),
+                  dict(nom=nom_sortie, jeu=cfg.jeu, schema=cfg.schema, methode="ensemble", bits=cfg.bits, membres=list(noms),
                        scores=list(SCORES + predicteur.scores_sup)))
 
 

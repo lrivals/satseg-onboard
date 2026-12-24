@@ -111,7 +111,7 @@ une ligne à chaque point.
   réentraînement et temperature scaling (L4), code de L5 (méthodes entraînées, ensemble), P2 (L7). Le chargeur
   CloudSEN12+ est vérifié sur les vrais fichiers (noms de bandes, bordure 509 → 512 en bas et à droite, classes),
   environ 29 ms de lecture par patch.
-- 158 tests passent, 4 sautés (`pytest`, 24/12/2026).
+- 174 tests passent, 4 sautés (`pytest`, 24/12/2026).
 
 **Premiers résultats (T20, U-Net compact FP32, Sen1Floods11, 13 bandes, graine 0).** 538 066 paramètres,
 49 136 MAC par pixel, 30 époques sur CPU (tâches de calcul 44fe et 9e71, sorties dans `experiments/`, modèles dans
@@ -459,6 +459,22 @@ par Colab.
 | L11 | P5, distillation | L3 à L6 | professeur sur Colab | — | tableau P5 | L, @ia | T33 (@toi) si B |
 
 L2 ne dépend que de lui-même : il peut démarrer pendant L0, en parallèle de L1.
+
+**État de L6 (24/12) : code prêt, premières QAT en file.** `satseg/quantif.py` (Brevitas 0.13.4), `--bits 8` ou
+`--bits 4` avec `--depuis <expérience FP32>` dans `satseg.entrainer`, modèles quantifiés lus par
+`satseg.incertitude` (tests `tests/test_quantif.py` et `tests/test_entrainer.py`). Recette, fixée avant la mesure :
+poids et activations à N bits, échelles flottantes par tenseur ; entrée, première convolution, tête (et évidence
+de la tête évidentielle) à 8 bits ; départ des poids et de la normalisation FP32, calibration des échelles sur 16
+lots du train, puis 10 époques à lr 1e-4. Liste blanche FINN étendue aux modules Brevitas. Brevitas remplace ses
+paramètres d'échelle à chaque chargement : `rattacher_optimiseur` les rend à l'optimiseur après une reprise (sinon
+les échelles ne bougeaient plus après une coupure). Essai sur les vraies données, INT4 depuis
+`unet_s1f11_region_g0`, **une seule époque** : mIoU 90,5 % sur le test (91,4 % en FP32) et 79,3 % hors région
+(83,0 %), dans la limite des 10 points. Commandes :
+
+```bash
+python -m satseg.entrainer --schema S --graine G --methode M --bits B --depuis unet_s1f11_S_M_gG   # B = 8 ou 4
+python -m satseg.incertitude --nom unet_s1f11_S_M_gG_intB
+```
 
 **CloudSEN12+ (24/12) : code prêt, lieu d'entraînement à décider.** `--jeu cloudsen12` dans `satseg.entrainer`
 et `satseg.incertitude` : 4 bandes, 4 classes, poids de classes égaux, meilleur modèle choisi sur la mIoU de la val,

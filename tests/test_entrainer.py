@@ -36,7 +36,8 @@ def donnees(tmp_path: Path):
 
 
 def config(d: Path, **k) -> E.Config:
-    return E.Config(nom="essai", largeurs=(4, 8), epochs=3, lot=2, recadrage=16, recadrages_par_tuile=1,
+    k = dict(nom="essai", largeurs=(4, 8), epochs=3) | k
+    return E.Config(lot=2, recadrage=16, recadrages_par_tuile=1,
                     eval_chaque=1, threads=1, donnees=dict(racine=d / "raw", dossier_splits=d / "splits"), **k)
 
 
@@ -158,3 +159,58 @@ def test_checkpoint_sans_champ_jeu_reprend(donnees):
     torch.save(etat, ck)
     r = lancer(donnees, "ancien")
     assert r is not None and len(r["historique"]) == 3 and "iou_eau" in r["splits"]["test"]
+
+
+# ---------------------------------------------------------------- QAT (L6)
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_qat_depuis_fp32_reprise_et_incertitude(donnees):
+    from satseg import incertitude as I
+
+    fp = lancer(donnees, "q")
+    assert E.Config(bits=4, depuis="x").nom == "unet_s1f11_region_g0_int4"
+    cfg = config(donnees, bits=4, depuis="essai", nom="essai_int4")
+    continu = E.entrainer(cfg, donnees / "q" / "ck", donnees / "q" / "exp")
+    assert continu["normalisation"] == fp["normalisation"] and continu["config"]["bits"] == 4
+    assert continu["mac_par_pixel"] == fp["mac_par_pixel"] and continu["parametres"] >= fp["parametres"]
+    assert 0 <= continu["splits"]["test"]["iou_eau"] <= 1
+    # reprise : même résultat que l'entraînement continu
+    cfg2 = config(donnees, bits=4, depuis="essai", nom="essai_int4_bis")
+    assert E.entrainer(cfg2, donnees / "q" / "ck", donnees / "q" / "exp", arret_apres=1) is None
+    repris = E.entrainer(cfg2, donnees / "q" / "ck", donnees / "q" / "exp")
+    assert [h["perte"] for h in repris["historique"]] == pytest.approx([h["perte"] for h in continu["historique"]])
+    u = I.produire("essai_int4", donnees / "q" / "ck", donnees / "q" / "exp", threads=1)
+    assert u["bits"] == 4 and set(u["splits"]) == {"val", "test", "test_region"}
+
+
+def test_qat_mal_configuree_refusee(donnees):
+    with pytest.raises(ValueError, match="FP32"):
+        E.Config(bits=4)
+    with pytest.raises(ValueError, match="FP32"):
+        E.Config(depuis="essai")
+    with pytest.raises(ValueError, match="bits"):
+        E.Config(bits=6, depuis="essai")
+    lancer(donnees, "m")
+    autre = config(donnees, bits=8, depuis="essai", nom="q8", largeurs=(4, 16))
+    with pytest.raises(ValueError, match="départ FP32"):
+        E.entrainer(autre, donnees / "m" / "ck", donnees / "m" / "exp")
+
+
+def test_nom_ensemble_garde_la_precision():
+    from satseg import incertitude as I
+
+    assert I.nom_ensemble(["unet_s1f11_region_g0", "unet_s1f11_region_g1"]) == "unet_s1f11_region_ensemble2"
+    assert I.nom_ensemble(["unet_cs12_region_g0_int4", "unet_cs12_region_g1_int4"]) == "unet_cs12_region_ensemble2_int4"
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+@pytest.mark.parametrize("methode", ["evidentielle", "ssn", "multi"])
+def test_qat_des_tetes_d_incertitude(donnees, methode):
+    from satseg import incertitude as I
+
+    lancer_m = E.entrainer(config(donnees, methode=methode), donnees / "ck", donnees / "exp")
+    q = E.entrainer(config(donnees, methode=methode, bits=4, depuis="essai", nom="essai_q", epochs=2),
+                    donnees / "ck", donnees / "exp")
+    assert q["config"]["methode"] == methode and q["normalisation"] == lancer_m["normalisation"]
+    u = I.produire("essai_q", donnees / "ck", donnees / "exp", threads=1)
+    assert set(I.SCORES_METHODE[methode]) <= set(u["scores"])

@@ -106,26 +106,30 @@ def operations_par_pixel(modele: nn.Module, n_bandes: int, taille: int = 64) -> 
     return total / (taille * taille)
 
 
-def verifier_operations_finn(modele: nn.Module, n_bandes: int) -> None:
+def verifier_operations_finn(modele: nn.Module, n_bandes: int, modules_sup: tuple[type, ...] = ()) -> None:
     """Lève ``ValueError`` si le graphe contient une opération hors de la liste blanche FINN.
 
     Le graphe est tracé par ``torch.fx`` : chaque appel de module doit être d'un type permis (et un ``Upsample`` doit
     être au plus proche), chaque appel de fonction doit être ``torch.cat``, et aucune méthode de tenseur (addition,
     vue…) n'est permise. Les tests de forme du ``forward`` sont des gardes Python et ne font pas partie du graphe :
     un modèle qui définit ``sans_garde`` (U-Net et têtes de ``satseg.modeles.methodes``) est tracé par cette méthode.
+
+    ``modules_sup`` : types admis en plus, les modules Brevitas d'un modèle quantifié
+    (``satseg.quantif.modules_finn_quantifies``).
     """
+    permis = MODULES_FINN + tuple(modules_sup)
     from torch import fx
 
     class Traceur(fx.Tracer):
         def is_leaf_module(self, m, nom):
-            return isinstance(m, MODULES_FINN) or super().is_leaf_module(m, nom)
+            return isinstance(m, permis) or super().is_leaf_module(m, nom)
 
     graphe = Traceur().trace(_SansGarde(modele) if hasattr(modele, "sans_garde") else modele)
     modules = dict(modele.named_modules())
     for n in graphe.nodes:
         if n.op == "call_module":
             m = modules[n.target.removeprefix("m.")]
-            if not isinstance(m, MODULES_FINN):
+            if not isinstance(m, permis):
                 raise ValueError(f"module {type(m).__name__} ({n.target}) hors de la liste blanche FINN")
             if isinstance(m, nn.Upsample) and m.mode != "nearest":
                 raise ValueError(f"Upsample en mode {m.mode!r} : seul « nearest » est permis")

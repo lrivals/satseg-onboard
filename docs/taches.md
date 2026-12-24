@@ -47,7 +47,7 @@ Protocoles, critères d'arrêt fixés avant mesure et lots d'implémentation : [
 
 | Id | Tâche | Qui | Taille |
 |---|---|---|---|
-| T30 | Quantization-aware training INT8 et INT4 (Brevitas) de chaque méthode de T20 à T23 | @ia | L |
+| T30 | Quantization-aware training INT8 et INT4 (Brevitas) de chaque méthode de T20 à T23. Code prêt le 24/12 (`satseg/quantif.py`, `--bits`, `--depuis`) ; modèles de base de graine 0 en file de calcul, le reste après L5 | @ia | L |
 | T31 | Même tableau qu'en T25 pour INT8 et INT4 ; classement des méthodes d'incertitude par précision | @ia | M |
 | T32 | Appliquer le critère d'arrêt : le classement change-t-il entre FP32 et INT4 ? Note dans `docs/resultats-a.md` | @ia | S |
 | T33 | Décider : continuer A sur carte, ou passer à B. Jeu et règle fixés le 23/12 : CloudSEN12+ hors région, au moins 4 paires inversées sur 21 dont une nette (protocoles, P1) | @toi | S |
