@@ -99,7 +99,7 @@ def operations_par_pixel(modele: nn.Module, n_bandes: int, taille: int = 64) -> 
     poignees = [m.register_forward_hook(crochet) for m in modele.modules() if isinstance(m, nn.Conv2d)]
     try:
         with torch.no_grad():
-            modele.eval()(torch.zeros(1, n_bandes, taille, taille))
+            modele.eval()(torch.zeros(1, n_bandes, taille, taille, device=next(modele.parameters()).device))
     finally:
         for p in poignees:
             p.remove()

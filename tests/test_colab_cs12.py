@@ -99,6 +99,8 @@ def test_notebook_cloudsen12_en_local(tmp_path):
     drive.mkdir()
     _jeu_synthetique(racine / "data" / "raw" / "cloudsen12")
     cellules = [c for c in json.loads(NOTEBOOK.read_text())["cells"] if c["cell_type"] == "code"]
+    for c in cellules:
+        c["source"] = "".join(c["source"])  # chaîne ou liste de lignes, selon l'éditeur qui a enregistré
     assert cellules[0]["source"].startswith("# Paramètres")
     code = "\n\n".join(c["source"] for c in cellules)
     code = code.replace(cellules[0]["source"], cellules[0]["source"] + "\n" + PARAMS, 1)
