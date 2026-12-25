@@ -2,7 +2,7 @@
 
 Le dépôt (``src/``, ``tools/``) est copié dans un dossier temporaire avec un petit CloudSEN12+ synthétique de même
 structure (patchs 512 × 512, 13 bandes, métadonnées) ; le « Drive » est un autre dossier temporaire. Le notebook y
-recrée les découpages, écrit le cache, entraîne en FP32 puis en INT4, écrit les sorties d'incertitude et les copie
+recrée les découpages, écrit le cache, entraîne en FP32, puis le témoin affiné et l'INT4, écrit les sorties d'incertitude et les copie
 sur le « Drive ». Une seconde exécution doit tout sauter. Rien n'est écrit dans le dépôt.
 """
 
@@ -29,7 +29,7 @@ EPOCHS_QAT = 1
 GRAINES_BASE = (0, 1)
 GRAINES = (0,)
 METHODES = ("evidentielle",)
-PRECISIONS = (32, 4)
+VARIANTES = ("fp32", "affine", "int4")
 LARGEURS = (4, 8)
 EMPREINTES = None
 TAILLES = {"train": 4, "val": 1, "test": 1, "test_region": 2}
@@ -64,12 +64,15 @@ def _jeu_synthetique(racine: Path) -> None:
 
 
 def _etat_depot() -> dict:
-    """Fichiers (chemin, taille, date) des dossiers du dépôt où le notebook écrirait s'il visait le dépôt."""
+    """Fichiers (chemin, taille, date) que le notebook écrirait s'il visait le dépôt : expériences ``unet_cs12_*``
+    (pas celles de Sen1Floods11, qu'une tâche de calcul peut écrire pendant le test), données, code."""
     etat = {}
     for d in ("checkpoints", "experiments", "data/splits", "data/raw/cloudsen12/509", "src", "tools"):
         racine = DEPOT / d
         if racine.is_dir():
             for f in racine.rglob("*"):
+                if d in ("checkpoints", "experiments") and not f.relative_to(racine).parts[0].startswith("unet_cs12"):
+                    continue
                 if "__pycache__" not in f.parts:
                     st = f.stat()
                     etat[str(f.relative_to(DEPOT))] = (st.st_size, st.st_mtime_ns)
@@ -106,7 +109,9 @@ def test_notebook_cloudsen12_en_local(tmp_path):
     sortie = _executer(script, racine, drive)
     attendus = ["unet_cs12_region_g0", "unet_cs12_region_g1", "unet_cs12_region_evidentielle_g0",
                 "unet_cs12_region_ensemble2", "unet_cs12_region_g0_int4", "unet_cs12_region_g1_int4",
-                "unet_cs12_region_evidentielle_g0_int4", "unet_cs12_region_ensemble2_int4"]
+                "unet_cs12_region_evidentielle_g0_int4", "unet_cs12_region_ensemble2_int4",
+                "unet_cs12_region_g0_affine", "unet_cs12_region_g1_affine", "unet_cs12_region_evidentielle_g0_affine",
+                "unet_cs12_region_ensemble2_affine"]
     for nom in attendus:
         u = json.loads((racine / "experiments" / nom / "incertitude.json").read_text())
         assert set(u["splits"]) == {"val", "test", "test_region"} and u["jeu"] == "cloudsen12"
@@ -114,7 +119,9 @@ def test_notebook_cloudsen12_en_local(tmp_path):
     assert json.loads((racine / "experiments" / "unet_cs12_region_g0_int4" / "incertitude.json").read_text())["bits"] == 4
     assert (drive / "runs" / "checkpoints" / "unet_cs12_region_g0_int4" / "meilleur.pt").is_file()
     assert len(list((racine / "data" / "raw" / "cloudsen12" / "cache_B2-B3-B4-B8").glob("*_cible.npy"))) == 8
-    assert "8 expériences" in sortie
+    assert "12 expériences" in sortie
+    aff = json.loads((racine / "experiments" / "unet_cs12_region_g0_affine" / "incertitude.json").read_text())
+    assert aff["variante"] == "affine" and aff["bits"] == 32 and aff["depuis"] == "unet_cs12_region_g0"
 
     # seconde session : une racine neuve qui ne garde que le jeu ; tout revient du « Drive » et est sauté
     for d in ("checkpoints", "experiments"):

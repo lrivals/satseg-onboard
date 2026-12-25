@@ -304,7 +304,8 @@ def produire(nom: str, dossier_checkpoints: Path | None = None, dossier_experien
     exp = Path(dossier_experiences or E.RACINE / "experiments") / nom
     predicteur = Predicteur(cfg.methode, modele, cfg.options, cfg.graine)
     return _passe(predicteur, lambda s: E.jeu_de(cfg, s, norm), E.SPLITS_EVAL_JEU[cfg.jeu][cfg.schema], exp,
-                  cfg.graine, dict(nom=nom, jeu=cfg.jeu, schema=cfg.schema, methode=cfg.methode, bits=cfg.bits, depuis=cfg.depuis, variante=E.variante(cfg),
+                  cfg.graine, dict(nom=nom, jeu=cfg.jeu, schema=cfg.schema, methode=cfg.methode, bits=cfg.bits,
+                                   depuis=cfg.depuis, variante=E.variante(cfg),
                                    scores=list(SCORES + predicteur.scores_sup)))
 
 

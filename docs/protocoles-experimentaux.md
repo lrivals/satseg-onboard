@@ -111,7 +111,7 @@ une ligne à chaque point.
   réentraînement et temperature scaling (L4), code de L5 (méthodes entraînées, ensemble), P2 (L7). Le chargeur
   CloudSEN12+ est vérifié sur les vrais fichiers (noms de bandes, bordure 509 → 512 en bas et à droite, classes),
   environ 29 ms de lecture par patch.
-- 176 tests passent, 4 sautés (`pytest`, 25/12/2026).
+- 180 tests passent, 4 sautés (`pytest`, 25/12/2026).
 
 **Premiers résultats (T20, U-Net compact FP32, Sen1Floods11, 13 bandes, graine 0).** 538 066 paramètres,
 49 136 MAC par pixel, 30 époques sur CPU (tâches de calcul 44fe et 9e71, sorties dans `experiments/`, modèles dans
@@ -298,7 +298,19 @@ CloudSEN12+ (estimation de ce plan).
   - À l'échelle de la tuile : corrélation de Spearman entre score moyen et taux d'erreur, et AUROC de « tuile
     mauvaise » (définition de P2).
   - Coût en paramètres et en opérations.
-- **Critère fixé avant la mesure (critère T33, décision 2, prise le 23/12).**
+- **Témoin FP32 affiné (décision du 25/12).** La QAT part des poids FP32 et les affine 10 époques de plus (lr 1e-4).
+  Comparé au FP32 seul, un modèle quantifié mélange donc deux effets : l'affinage et les bits. Les premières QAT de
+  Sen1Floods11 (section 5) montrent que l'affinage seul peut coûter plusieurs points hors région. Chaque modèle FP32
+  reçoit donc un **témoin affiné** : le même affinage que la QAT, sans quantification ni calibration (mêmes poids et
+  normalisation de départ, mêmes époques, même lr, mêmes tirages de données ; `--depuis` sans `--bits`, nom
+  `<nom FP32>_affine`). On obtient quatre variantes par méthode et par graine : FP32, témoin affiné, INT8, INT4.
+  - L'effet de la quantification se mesure **contre le témoin affiné** : témoin → INT8 → INT4.
+  - L'effet de l'affinage se lit entre le FP32 et son témoin.
+  - L'effet total (FP32 → INT4) est rapporté à côté.
+- **Critère fixé avant la mesure (critère T33, décision 2, prise le 23/12 ; référence précisée le 25/12).** Dans ce
+  critère, « FP32 » désigne le **témoin affiné** (même entraînement que l'INT4 aux bits près). Le même calcul contre
+  le FP32 entraîné de zéro est rapporté en annexe. Aucune mesure sur CloudSEN12+ n'existait au moment de cette
+  précision.
   - Le classement se fait par E-AURC au pixel, sur le test hors région de CloudSEN12+, en moyenne sur les graines,
     pour les 7 méthodes.
   - « Le classement change » si deux conditions tiennent à la fois :
@@ -316,13 +328,19 @@ CloudSEN12+ (estimation de ce plan).
   - Si la QAT INT4 perd plus de 10 points de mIoU par rapport au FP32, on revoit la recette de quantification avant
     de comparer les incertitudes. Ce seuil est un choix de ce plan.
 - **Graines.** 5 pour le modèle de base (elles forment l'ensemble). 3 pour chaque autre méthode et chaque
-  précision. Total : 14 entraînements par précision et par jeu, 42 par jeu.
+  variante. Total : 14 entraînements par variante et par jeu, 56 par jeu (FP32, témoin affiné, INT8, INT4). Les
+  témoins et les QAT sont des affinages courts (10 époques).
 - **Coût et lieu.**
   - Sen1Floods11 : de l'ordre de 1 à 3 h CPU par entraînement à 8 threads, soit 40 à 130 h en tout (estimation à
     recaler par L1). Par la file de calcul, la nuit.
   - CloudSEN12+ : environ 40 fois plus de tuiles d'entraînement. Il passe sur Colab, ensembles compris (décision
     T03).
-  - La QAT part des poids FP32 et ne demande donc qu'un affinage court.
+  - La QAT et le témoin affiné partent des poids FP32 et ne demandent qu'un affinage court : le témoin ajoute 10
+    époques aux 50 du FP32 (30), de l'INT8 (10) et de l'INT4 (10), soit environ 20 % de calcul en plus.
+  - Notebooks Colab : `notebooks/colab_l5.ipynb` (Sen1Floods11 : FP32 et témoins ; la QAT de Sen1Floods11 passe par
+    la file de calcul du PC) et `notebooks/colab_cs12.ipynb` (CloudSEN12+ : les quatre variantes). Tous deux sont
+    testés en local sur un petit jeu synthétique, reprise comprise (`tests/test_colab_l5.py`,
+    `tests/test_colab_cs12.py`, marqués `lent`).
 - **Risques et biais.**
   - Un modèle qui fait moins d'erreurs change la base de l'AUROC et de l'AURC : d'où l'E-AURC (Geifman et al.,
     arXiv:1805.08206, hors de la base).
@@ -474,6 +492,8 @@ les échelles ne bougeaient plus après une coupure). Essai sur les vraies donn�
 ```bash
 python -m satseg.entrainer --schema S --graine G --methode M --bits B --depuis unet_s1f11_S_M_gG   # B = 8 ou 4
 python -m satseg.incertitude --nom unet_s1f11_S_M_gG_intB
+python -m satseg.entrainer --schema S --graine G --methode M --depuis unet_s1f11_S_M_gG   # témoin FP32 affiné
+python -m satseg.incertitude --nom unet_s1f11_S_M_gG_affine
 ```
 
 **Premières QAT (tâche de calcul 43b2, 24/12), U-Net de base, graine 0, Sen1Floods11.** Départ des modèles FP32
@@ -496,8 +516,8 @@ ci-dessus, 10 époques à lr 1e-4, sorties dans `experiments/unet_s1f11_<schéma
   scaling, calé sur la val, dégrade alors l'ECE hors région (0,60 % → 1,43 %). Sur le test « dans la
   distribution », l'affinage améliore au contraire l'E-AURC (0,0048 → 0,0030).
 - Conséquence pour P1 : comparer un modèle INT4 affiné 10 époques de plus à un FP32 qui ne l'est pas mélange deux
-  effets. Un témoin FP32 affiné de la même façon (mêmes 10 époques, même lr) les séparerait. Ce témoin n'est pas
-  prévu par le protocole et coûterait environ un tiers de calcul en plus : décision du responsable.
+  effets. **Décidé le 25/12 : un témoin FP32 affiné de la même façon est ajouté** (P1, « Témoin FP32 affiné »). Celui
+  de la graine 0 (les deux découpages) est calculé par la tâche dcca, lancée le 25/12 à 16 h 09.
 - Une graine et 2 événements hors région : ces chiffres orientent, ils ne concluent pas.
 
 **CloudSEN12+ (25/12) : notebook prêt, `notebooks/colab_cs12.ipynb`.** **Choix provisoire et réversible, pris par
