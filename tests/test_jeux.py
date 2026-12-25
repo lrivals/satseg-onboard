@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import tifffile
+import torch
 from torch.utils.data import DataLoader
 
 from satseg.data import jeux as J
@@ -234,3 +235,19 @@ def test_cloudsen12_reel():
     assert not x["masque"][509:, :].any() and not x["masque"][:, 509:].any()
     assert set(x["cible"][x["masque"]].unique().tolist()) <= {0, 1, 2, 3}
     assert ((x["cible"] == J.IGNORE) == ~x["masque"]).all()
+
+
+@pytest.mark.filterwarnings("ignore::rasterio.errors.NotGeoreferencedWarning")
+def test_cloudsen12_cache_identique_aux_geotiff(cs):
+    sans = J.CloudSEN12("train", None, **cs)
+    avant = [sans[i] for i in range(len(sans))]
+    racine = cs["racine"]
+    assert J.construire_cache_cloudsen12(racine, J.BANDES_4, dossier_splits=cs["dossier_splits"]) == (len(CS), 0)
+    assert J.construire_cache_cloudsen12(racine, J.BANDES_4, dossier_splits=cs["dossier_splits"]) == (0, len(CS))
+    avec = J.CloudSEN12("train", None, **cs)
+    assert avec.cache == racine / "cache_B2-B3-B4-B8" and (avec.cache / f"{CS[0].id}.npy").is_file()
+    for a, b in zip(avant, (avec[i] for i in range(len(avec)))):
+        assert all(torch.equal(a[k], b[k]) for k in ("image", "cible", "masque"))
+    # un patch sans image en cache (coupure pendant la construction) est relu dans les GeoTIFF
+    (avec.cache / f"{CS[0].id}.npy").unlink()
+    assert torch.equal(J.CloudSEN12("train", None, **cs)[0]["image"], avant[0]["image"])

@@ -69,8 +69,11 @@ vérifier `rclone about gdrive:` avant chaque gros envoi.
 
 **cloudsen12 reste sur le PC (décision du 23/12/2026).** Le Drive n'a plus qu'environ 4,9 Go libres, et
 l'archive de `509/` ferait environ 13 Go. CloudSEN12+ est donc téléchargé et gardé en local seulement : ni `pack`,
-ni `push` vers le Drive, et rien n'est retiré du Drive pour lui faire de la place. La question sera rouverte quand
-un entraînement sur CloudSEN12+ devra tourner sur Colab.
+ni `push` vers le Drive, et rien n'est retiré du Drive pour lui faire de la place. Pour Colab (choix provisoire et
+réversible du 25/12/2026, pris par Claude en l'absence du responsable) : `notebooks/colab_cs12.ipynb` télécharge le
+jeu depuis Hugging Face dans chaque session (`tools/telecharger.py cloudsen12`, qui écrit aussi
+`cloudsen12_l1c_meta.parquet`), et seules les sorties vont dans `runs/`. Le cache `cache_*` (lecture rapide,
+`python -m satseg.data.jeux cache`) reste hors des archives.
 
 **cloudsen12 et `2000/`** : `tools/telecharger.py cloudsen12 --tailles 509 2000` peut aussi
 récupérer les patchs 2000x2000, beaucoup plus lourds. `pack` les exclut (table `EXCLUDE` de

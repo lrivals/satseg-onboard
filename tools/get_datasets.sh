@@ -30,9 +30,10 @@ declare -A DIR=(
 )
 # Sous-dossiers de la racine laissés hors de l'archive (séparés par des espaces).
 # cloudsen12 : seuls 509/ (patchs 509x509), les métadonnées et le marqueur vont sur le Drive ;
-# 2000/ (patchs 2000x2000, si téléchargés) reste local, faute de quota.
+# 2000/ (patchs 2000x2000, si téléchargés) reste local, faute de quota ; cache_* (lecture rapide,
+# satseg.data.jeux) se reconstruit à partir de 509/.
 declare -A EXCLUDE=(
-  [cloudsen12]="2000"
+  [cloudsen12]="2000 cache_*"
 )
 
 known() {
@@ -69,7 +70,9 @@ download() {
 pack() {
   local ds=$1 dir=${DIR[$1]:-$1} sub
   local excl=(--exclude='*.zip' --exclude='*.part' --exclude='*.tar' --exclude=__MACOSX)
-  for sub in ${EXCLUDE[$ds]:-}; do excl+=(--exclude="$dir/$sub"); done
+  local -a subs
+  read -ra subs <<< "${EXCLUDE[$ds]:-}"   # découpage sans expansion des motifs (cache_* reste littéral)
+  for sub in "${subs[@]}"; do excl+=(--exclude="$dir/$sub"); done
   check "$ds" > /dev/null || { echo "$ds: absent, rien à archiver" >&2; return 1; }
   mkdir -p "$ARCHIVE_DIR"
   echo "archivage de data/$dir → $ARCHIVE_DIR/$ds.tar${EXCLUDE[$ds]:+ (sans ${EXCLUDE[$ds]})}"

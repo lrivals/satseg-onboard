@@ -111,7 +111,7 @@ une ligne à chaque point.
   réentraînement et temperature scaling (L4), code de L5 (méthodes entraînées, ensemble), P2 (L7). Le chargeur
   CloudSEN12+ est vérifié sur les vrais fichiers (noms de bandes, bordure 509 → 512 en bas et à droite, classes),
   environ 29 ms de lecture par patch.
-- 174 tests passent, 4 sautés (`pytest`, 24/12/2026).
+- 176 tests passent, 4 sautés (`pytest`, 25/12/2026).
 
 **Premiers résultats (T20, U-Net compact FP32, Sen1Floods11, 13 bandes, graine 0).** 538 066 paramètres,
 49 136 MAC par pixel, 30 époques sur CPU (tâches de calcul 44fe et 9e71, sorties dans `experiments/`, modèles dans
@@ -476,13 +476,53 @@ python -m satseg.entrainer --schema S --graine G --methode M --bits B --depuis u
 python -m satseg.incertitude --nom unet_s1f11_S_M_gG_intB
 ```
 
-**CloudSEN12+ (24/12) : code prêt, lieu d'entraînement à décider.** `--jeu cloudsen12` dans `satseg.entrainer`
+**Premières QAT (tâche de calcul 43b2, 24/12), U-Net de base, graine 0, Sen1Floods11.** Départ des modèles FP32
+ci-dessus, 10 époques à lr 1e-4, sorties dans `experiments/unet_s1f11_<schéma>_g0_int8` et `_int4`. Score MSP
+(avec 2 classes, les trois scores donnent les mêmes AUROC et E-AURC au pixel).
+
+| Modèle | Précision | Test : mIoU | Test : E-AURC | Hors région : mIoU | Hors région : ECE avant → après | Hors région : AUROC | Hors région : E-AURC |
+|---|---|---|---|---|---|---|---|
+| par région | FP32 | 91,4 % | 0,0048 | 83,0 % | 0,77 % → 0,56 % | 0,953 | 0,0016 |
+| par région | INT8 | 91,6 % | 0,0029 | 79,6 % | 1,22 % → 1,43 % | 0,949 | 0,0020 |
+| par région | INT4 | 91,6 % | 0,0030 | 79,3 % | 0,60 % → 1,43 % | 0,946 | 0,0022 |
+| officiel | FP32 | 91,0 % | 0,0042 | 88,5 % (Bolivie) | 4,13 % → 1,96 % | 0,920 | 0,0033 |
+| officiel | INT8 | 90,9 % | 0,0037 | 88,2 % | 4,39 % → 2,28 % | 0,914 | 0,0036 |
+| officiel | INT4 | 90,7 % | 0,0036 | 86,8 % | 3,09 % → 1,48 % | 0,924 | 0,0036 |
+
+- INT4 reste à moins de 4 points de mIoU du FP32 partout : l'arrêt technique des 10 points n'est pas atteint.
+- **Hors région, le modèle par région perd 3,4 points de mIoU dès l'INT8, autant qu'en INT4** (Paraguay : IoU de
+  l'eau 65,3 % en FP32, 57,4 % en INT4). L'INT8 et l'INT4 perdent la même chose. La perte vient donc
+  probablement des 10 époques d'affinage, choisies sur la val, plutôt que du nombre de bits. Le temperature
+  scaling, calé sur la val, dégrade alors l'ECE hors région (0,60 % → 1,43 %). Sur le test « dans la
+  distribution », l'affinage améliore au contraire l'E-AURC (0,0048 → 0,0030).
+- Conséquence pour P1 : comparer un modèle INT4 affiné 10 époques de plus à un FP32 qui ne l'est pas mélange deux
+  effets. Un témoin FP32 affiné de la même façon (mêmes 10 époques, même lr) les séparerait. Ce témoin n'est pas
+  prévu par le protocole et coûterait environ un tiers de calcul en plus : décision du responsable.
+- Une graine et 2 événements hors région : ces chiffres orientent, ils ne concluent pas.
+
+**CloudSEN12+ (25/12) : notebook prêt, `notebooks/colab_cs12.ipynb`.** **Choix provisoire et réversible, pris par
+Claude le 25/12/2026 en l'absence du responsable** : le jeu est téléchargé depuis Hugging Face dans chaque session
+Colab, sans rien libérer ni effacer sur le Drive ; seules les sorties (quelques Mo par modèle) vont dans
+`MyDrive/SatSegOnboard/runs/`. Le notebook :
+
+- télécharge les 10 000 patchs (reprise possible) ;
+- recrée les métadonnées et les découpages : vérifié le 25/12, les CSV obtenus depuis Hugging Face sont identiques
+  à l'octet près à ceux du PC (sha256 contrôlées dans le notebook) ;
+- écrit le cache de lecture rapide des 4 bandes (`python -m satseg.data.jeux cache`, ~24 Go, 0,5 ms par patch
+  contre 20 ms pour les GeoTIFF ; même contenu) ;
+- entraîne sur GPU les 7 méthodes de P1, d'abord en FP32 (5 `base`, 3 graines par méthode, ensemble), puis en
+  INT8 et INT4 par QAT depuis le FP32 de même méthode et même graine. Il saute ce qui est fini et reprend depuis
+  le Drive après une coupure.
+
+Testé en local de bout en bout sur un petit jeu synthétique (`tests/test_colab_cs12.py`, marqué `lent`, ~2 min) :
+FP32 puis INT4, ensembles, copie sur un faux Drive, seconde session qui saute tout. Non lancé sur Colab.
+
+**CloudSEN12+ (24/12) : code prêt.** `--jeu cloudsen12` dans `satseg.entrainer`
 et `satseg.incertitude` : 4 bandes, 4 classes, poids de classes égaux, meilleur modèle choisi sur la mIoU de la val,
 noms `unet_cs12_<schéma>_…`. P2 refuse un schéma sans split hors distribution (CloudSEN12+ officiel). Coût mesuré
 sur CPU : environ 3 s par lot de 8 recadrages 256 à 4 fils, soit environ 50 min par époque sur les 8 095 patchs
 du train et plus de 20 h par modèle. Les 14 entraînements FP32 de P1 ne tiennent donc pas sur le PC. Le protocole
-les prévoit sur Colab, mais le jeu n'est pas sur le Drive (décision du 23/12). Piste : le télécharger depuis
-Hugging Face dans la session Colab (`tools/telecharger.py cloudsen12`, environ 1 h, CC0), sans passer par le Drive.
+les prévoit sur Colab : voir le notebook ci-dessus.
 
 **État de L5 (23/12) : code prêt, entraînements sur Colab.** Têtes, pertes et coûts dans
 `satseg/modeles/methodes.py`, `--methode` dans `satseg.entrainer`, sorties par tuile et mode ensemble dans
