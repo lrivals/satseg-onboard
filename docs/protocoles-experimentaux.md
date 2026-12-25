@@ -307,10 +307,11 @@ CloudSEN12+ (estimation de ce plan).
   - L'effet de la quantification se mesure **contre le témoin affiné** : témoin → INT8 → INT4.
   - L'effet de l'affinage se lit entre le FP32 et son témoin.
   - L'effet total (FP32 → INT4) est rapporté à côté.
-- **Critère fixé avant la mesure (critère T33, décision 2, prise le 23/12 ; référence précisée le 25/12).** Dans ce
-  critère, « FP32 » désigne le **témoin affiné** (même entraînement que l'INT4 aux bits près). Le même calcul contre
-  le FP32 entraîné de zéro est rapporté en annexe. Aucune mesure sur CloudSEN12+ n'existait au moment de cette
-  précision.
+- **Critère fixé avant la mesure (critère T33, décision 2, prise le 23/12 ; référence décidée le 25/12).** Dans ce
+  critère, « FP32 » désigne le **témoin affiné** (même entraînement que l'INT4 aux bits près). **Décision prise le
+  25/12 au soir, pour le responsable et en son absence** : la quantification se juge contre le témoin affiné. Le
+  même calcul contre le FP32 entraîné de zéro est rapporté à côté. Aucune mesure sur CloudSEN12+ n'existait au
+  moment de cette décision.
   - Le classement se fait par E-AURC au pixel, sur le test hors région de CloudSEN12+, en moyenne sur les graines,
     pour les 7 méthodes.
   - « Le classement change » si deux conditions tiennent à la fois :
