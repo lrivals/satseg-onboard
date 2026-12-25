@@ -49,7 +49,7 @@ Protocoles, critères d'arrêt fixés avant mesure et lots d'implémentation : [
 |---|---|---|---|
 | T30 | Quantization-aware training INT8 et INT4 (Brevitas) de chaque méthode de T20 à T23, avec son témoin FP32 affiné de la même façon (décision du 25/12, `--depuis` sans `--bits`). Code prêt le 24/12 (`satseg/quantif.py`, `--bits`, `--depuis`) ; modèles de base de graine 0 faits (tâche 43b2, INT4 à moins de 4 points de mIoU du FP32) ; CloudSEN12+ dans `notebooks/colab_cs12.ipynb`, le reste de Sen1Floods11 après L5 | @ia | L |
 | T31 | Même tableau qu'en T25 pour INT8 et INT4 ; classement des méthodes d'incertitude par précision. Début (base, graine 0, Sen1Floods11) dans `docs/protocoles-experimentaux.md`, section 5 | @ia | M |
-| T32 | Appliquer le critère d'arrêt : le classement change-t-il entre FP32 et INT4 ? Note dans `docs/resultats-a.md` | @ia | S |
+| T32 | Appliquer le critère d'arrêt : le classement change-t-il entre FP32 et INT4 ? Note dans `docs/resultats-a.md`. Outil prêt le 25/12 (`tools/p1_critere.py`), en attente des sorties de Colab | @ia | S |
 | T33 | Décider : continuer A sur carte, ou passer à B. Jeu et règle fixés le 23/12 : CloudSEN12+ hors région, au moins 4 paires inversées sur 21 dont une nette (protocoles, P1) | @toi | S |
 
 ## Phase 4 — Axe A sur carte

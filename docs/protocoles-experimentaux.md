@@ -111,7 +111,7 @@ une ligne à chaque point.
   réentraînement et temperature scaling (L4), code de L5 (méthodes entraînées, ensemble), P2 (L7). Le chargeur
   CloudSEN12+ est vérifié sur les vrais fichiers (noms de bandes, bordure 509 → 512 en bas et à droite, classes),
   environ 29 ms de lecture par patch.
-- 180 tests passent, 4 sautés (`pytest`, 25/12/2026).
+- 189 tests passent, 4 sautés (`pytest`, 25/12/2026).
 
 **Premiers résultats (T20, U-Net compact FP32, Sen1Floods11, 13 bandes, graine 0).** 538 066 paramètres,
 49 136 MAC par pixel, 30 époques sur CPU (tâches de calcul 44fe et 9e71, sorties dans `experiments/`, modèles dans
@@ -478,6 +478,30 @@ par Colab.
 | L11 | P5, distillation | L3 à L6 | professeur sur Colab | — | tableau P5 | L, @ia | T33 (@toi) si B |
 
 L2 ne dépend que de lui-même : il peut démarrer pendant L0, en parallèle de L1.
+
+**État de L8 (25/12) : outil du critère prêt, sans les sorties de Colab.** `tools/p1_critere.py` lit les sorties par
+tuile et applique la règle de P1 :
+
+- classement des 7 méthodes par E-AURC au pixel, en moyenne sur les graines ;
+- paires inversées et τ de Kendall ;
+- paires nettes, par bootstrap par site : les mêmes tirages servent à toutes les méthodes et variantes, ce qui
+  apparie les écarts ;
+- verdict, puis Δdét − Δseg méthode par méthode, avec intervalle.
+
+La référence est le témoin affiné, et l'annexe le FP32 de zéro. L'outil écrit `experiments/p1_<préfixe>_<schéma>.json`
+et `.md`. Il refuse de conclure s'il manque une méthode, ou si une graine manque dans une seule variante. Avec `--partiel`, il garde les méthodes complètes et les graines communes à toutes les variantes, et n'émet de verdict que si les 7 méthodes y sont.
+Tests : `tests/test_p1_critere.py`, sur des sorties synthétiques à qualité de détection connue (classement
+inchangé, retourné et net, retourné dans le bruit, détection qui s'effondre à mIoU égale). Essai sur les sorties
+réelles de graine 0 de Sen1Floods11 (3 scores du modèle de base) : mêmes E-AURC que `incertitude.json`. Avec 2
+événements hors région, les intervalles n'y valent rien, et l'outil le signale. Deux choix restent ouverts pour le
+responsable :
+
+- le score des méthodes entraînées : leur score propre (vacuité, information mutuelle ; défaut de l'outil) ou la
+  MSP de leur probabilité moyenne (`--score-entraine msp`) ;
+- les graines des 3 scores du modèle de base : l'outil moyenne sur toutes celles qui existent (5), contre 3 pour
+  les autres méthodes.
+
+La note `docs/resultats-a.md` attend les sorties de Colab.
 
 **État de L6 (24/12) : code prêt, premières QAT en file.** `satseg/quantif.py` (Brevitas 0.13.4), `--bits 8` ou
 `--bits 4` avec `--depuis <expérience FP32>` dans `satseg.entrainer`, modèles quantifiés lus par
