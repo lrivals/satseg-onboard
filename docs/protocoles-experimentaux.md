@@ -496,16 +496,19 @@ python -m satseg.entrainer --schema S --graine G --methode M --depuis unet_s1f11
 python -m satseg.incertitude --nom unet_s1f11_S_M_gG_affine
 ```
 
-**Premières QAT (tâche de calcul 43b2, 24/12), U-Net de base, graine 0, Sen1Floods11.** Départ des modèles FP32
+**Premières QAT (tâche de calcul 43b2, 24/12) et leur témoin affiné (tâche dcca, 25/12), U-Net de base, graine 0,
+Sen1Floods11.** Départ des modèles FP32
 ci-dessus, 10 époques à lr 1e-4, sorties dans `experiments/unet_s1f11_<schéma>_g0_int8` et `_int4`. Score MSP
 (avec 2 classes, les trois scores donnent les mêmes AUROC et E-AURC au pixel).
 
 | Modèle | Précision | Test : mIoU | Test : E-AURC | Hors région : mIoU | Hors région : ECE avant → après | Hors région : AUROC | Hors région : E-AURC |
 |---|---|---|---|---|---|---|---|
 | par région | FP32 | 91,4 % | 0,0048 | 83,0 % | 0,77 % → 0,56 % | 0,953 | 0,0016 |
+| par région | témoin affiné | 91,6 % | 0,0040 | 79,7 % | 1,23 % → 1,37 % | 0,949 | 0,0020 |
 | par région | INT8 | 91,6 % | 0,0029 | 79,6 % | 1,22 % → 1,43 % | 0,949 | 0,0020 |
 | par région | INT4 | 91,6 % | 0,0030 | 79,3 % | 0,60 % → 1,43 % | 0,946 | 0,0022 |
 | officiel | FP32 | 91,0 % | 0,0042 | 88,5 % (Bolivie) | 4,13 % → 1,96 % | 0,920 | 0,0033 |
+| officiel | témoin affiné | 91,0 % | 0,0031 | 88,2 % | 4,29 % → 2,14 % | 0,916 | 0,0035 |
 | officiel | INT8 | 90,9 % | 0,0037 | 88,2 % | 4,39 % → 2,28 % | 0,914 | 0,0036 |
 | officiel | INT4 | 90,7 % | 0,0036 | 86,8 % | 3,09 % → 1,48 % | 0,924 | 0,0036 |
 
@@ -517,7 +520,14 @@ ci-dessus, 10 époques à lr 1e-4, sorties dans `experiments/unet_s1f11_<schéma
   distribution », l'affinage améliore au contraire l'E-AURC (0,0048 → 0,0030).
 - Conséquence pour P1 : comparer un modèle INT4 affiné 10 époques de plus à un FP32 qui ne l'est pas mélange deux
   effets. **Décidé le 25/12 : un témoin FP32 affiné de la même façon est ajouté** (P1, « Témoin FP32 affiné »). Celui
-  de la graine 0 (les deux découpages) est calculé par la tâche dcca, lancée le 25/12 à 16 h 09.
+  de la graine 0 (les deux découpages) a été calculé par la tâche dcca (25/12, 16 h 09 à 17 h 03) : lignes « témoin
+  affiné » du tableau.
+- **Le témoin confirme (tâche dcca, 25/12).** Hors région, le témoin affiné du modèle par région tombe à 79,7 %
+  de mIoU, comme l'INT8 (79,6 %) et l'INT4 (79,3 %). La perte de 3,3 points vient de l'affinage. Contre le témoin,
+  la quantification ne coûte que 0,1 à 0,4 point. En split officiel, sur la Bolivie, le témoin et l'INT8 font
+  88,2 %, et l'INT4 coûte 1,4 point de plus (86,8 %). Sur le test officiel, l'E-AURC passe de 0,0031 (témoin) à
+  0,0036 (INT4) pendant que la mIoU ne perd que 0,3 point : c'est le type d'écart que mesure P1, à confirmer sur
+  plusieurs graines et sur CloudSEN12+.
 - Une graine et 2 événements hors région : ces chiffres orientent, ils ne concluent pas.
 
 **CloudSEN12+ (25/12) : notebook prêt, `notebooks/colab_cs12.ipynb`.** **Choix provisoire et réversible, pris par
