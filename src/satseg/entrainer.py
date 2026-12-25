@@ -15,7 +15,13 @@ QAT (T30, ``satseg.quantif``) : ``--bits 8`` ou ``--bits 4`` avec ``--depuis <ex
 les échelles d'activation sur ``LOTS_CALIBRATION`` lots du train, puis affine (par défaut 10 époques à lr 1e-4).
 Nom : ``<nom FP32>_int8`` ou ``_int4``.
 
+Témoin FP32 affiné (décision du 25/12/2026) : ``--depuis`` sans ``--bits`` (donc 32 bits) refait exactement le même
+affinage que la QAT (mêmes poids et normalisation de départ, mêmes époques, même lr, mêmes tirages de données à
+chaque époque), sans quantification ni calibration. Il sépare l'effet de l'affinage de celui des bits. Nom :
+``<nom FP32>_affine``.
+
     python -m satseg.entrainer --schema region --graine 0 --bits 4 --depuis unet_s1f11_region_g0
+    python -m satseg.entrainer --schema region --graine 0 --depuis unet_s1f11_region_g0       # témoin affiné
 
 ``--methode`` (``satseg.modeles.methodes``) : ``base`` (défaut, le U-Net seul : noms et comportement de L3
 inchangés), ``evidentielle``, ``ssn`` ou ``multi``. Hors ``base``, le nom d'expérience inclut la méthode
@@ -66,7 +72,7 @@ SPLITS_EVAL = SPLITS_EVAL_JEU["sen1floods11"]
 # a pas, reprend sans être pris pour une autre configuration.
 AJOUTS_CONFIG = {"methode": "base", "options": {}, "jeu": "sen1floods11", "bits": 32, "depuis": ""}
 LOTS_CALIBRATION = 16
-QAT_DEFAUT = dict(epochs=10, lr=1e-4)  # affinage court depuis les poids FP32 (CLI, si --bits < 32)
+QAT_DEFAUT = dict(epochs=10, lr=1e-4)  # affinage court depuis les poids FP32 (CLI, avec --depuis : QAT et témoin)
 
 
 @dataclass
@@ -90,15 +96,15 @@ class Config:
     options: dict = field(default_factory=dict)  # complétées par MT.OPTIONS_DEFAUT[methode]
     jeu: str = "sen1floods11"
     bits: int = 32  # 32 : FP32 ; 8 ou 4 : QAT Brevitas (satseg.quantif)
-    depuis: str = ""  # expérience FP32 dont la QAT part
+    depuis: str = ""  # expérience FP32 dont la QAT (ou le témoin affiné, à 32 bits) part
 
     def __post_init__(self):
         if self.jeu not in JEUX:
             raise ValueError(f"jeu {self.jeu!r} inconnu : {sorted(JEUX)}")
         if self.bits not in Q.PRECISIONS:
             raise ValueError(f"précision {self.bits} bits inconnue : {Q.PRECISIONS}")
-        if (self.bits < 32) != bool(self.depuis):
-            raise ValueError("la QAT (--bits 8 ou 4) part d'une expérience FP32 (--depuis), et seulement elle")
+        if self.bits < 32 and not self.depuis:
+            raise ValueError("la QAT (--bits 8 ou 4) part d'une expérience FP32 (--depuis)")
         if self.schema not in SPLITS_EVAL_JEU[self.jeu]:
             raise ValueError(f"schéma {self.schema!r} inconnu")
         self.bandes = tuple(BANDES_DEFAUT[self.jeu] if self.bandes is None else self.bandes)
@@ -106,7 +112,7 @@ class Config:
         self.donnees = {k: str(v) for k, v in self.donnees.items()}  # chemins en texte : config sérialisable
         self.options = MT.options_completes(self.methode, self.options)
         suffixe = "" if self.methode == "base" else f"_{self.methode}"
-        suffixe_bits = "" if self.bits == 32 else f"_int{self.bits}"
+        suffixe_bits = f"_int{self.bits}" if self.bits < 32 else ("_affine" if self.depuis else "")
         self.nom = self.nom or f"{PREFIXES[self.jeu]}_{self.schema}{suffixe}_g{self.graine}{suffixe_bits}"
 
 
@@ -119,6 +125,11 @@ def jeu_de(cfg: Config, split: str, normalisation: J.Normalisation | None, **kw)
     return JEUX[cfg.jeu](split, normalisation, schema=cfg.schema, bandes=cfg.bandes, **_chemins(cfg), **kw)
 
 
+def variante(cfg: Config) -> str:
+    """``fp32`` (entraîné de zéro), ``affine`` (témoin FP32 affiné), ``int8`` ou ``int4`` (QAT)."""
+    return f"int{cfg.bits}" if cfg.bits < 32 else ("affine" if cfg.depuis else "fp32")
+
+
 def depart_fp32(cfg: Config, dossier_checkpoints: Path, dossier_experiences: Path) -> tuple[dict, J.Normalisation]:
     """Poids ``meilleur.pt`` et normalisation de l'expérience FP32 ``cfg.depuis``, après contrôle qu'elle est
     entraînée sur les mêmes données avec le même réseau."""
@@ -126,6 +137,8 @@ def depart_fp32(cfg: Config, dossier_checkpoints: Path, dossier_experiences: Pat
     fp = AJOUTS_CONFIG | r["config"]
     champs = ("jeu", "schema", "methode", "options", "bandes", "largeurs")  # pas les chemins : PC ou Colab
     ecarts = [c for c in champs if json.loads(json.dumps(getattr(cfg, c))) != fp[c]]
+    if fp["depuis"]:
+        ecarts.append("depuis")  # le départ est un FP32 entraîné de zéro, ni affiné ni quantifié
     if fp["bits"] != 32 or ecarts:
         raise ValueError(f"{cfg.depuis} ne peut pas servir de départ FP32 (écarts : {ecarts or ['bits']})")
     etat = torch.load(Path(dossier_checkpoints) / cfg.depuis / "meilleur.pt", weights_only=True, map_location="cpu")
@@ -232,7 +245,7 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
     ck_dir, exp_dir = Path(dossier_checkpoints) / cfg.nom, Path(dossier_experiences) / cfg.nom
     ck, meilleur = ck_dir / "reprise.pt", ck_dir / "meilleur.pt"
 
-    if cfg.bits < 32:
+    if cfg.depuis:
         etat_fp32, norm = depart_fp32(cfg, dossier_checkpoints, dossier_experiences)
     else:
         norm = J.normalisation_train(jeu_de(cfg, "train", None), graine=cfg.graine)
@@ -242,6 +255,8 @@ def entrainer(cfg: Config, dossier_checkpoints: Path = RACINE / "checkpoints",
 
     modele = Q.construire(cfg.methode, len(cfg.bandes), train.n_classes, cfg.largeurs, cfg.options, cfg.bits)
     modele = modele.to(appareil)
+    if cfg.depuis and cfg.bits == 32:  # témoin affiné : mêmes poids de départ, ni quantification ni calibration
+        modele.load_state_dict(etat_fp32)
     if cfg.bits < 32:
         # Toujours fait, même avant une reprise (qui écrase ensuite poids et échelles) : les échelles d'activation
         # existent ainsi avant la création de l'optimiseur. Lots tirés d'un générateur propre, hors des époques.
@@ -328,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--epochs", type=int, default=None, help=f"défaut : {Config.epochs}, {QAT_DEFAUT['epochs']} en QAT")
     p.add_argument("--lr", type=float, default=None, help=f"défaut : {Config.lr}, {QAT_DEFAUT['lr']} en QAT")
     p.add_argument("--bits", type=int, default=32, choices=Q.PRECISIONS)
-    p.add_argument("--depuis", default="", help="expérience FP32 de départ de la QAT (--bits 8 ou 4)")
+    p.add_argument("--depuis", default="", help="expérience FP32 de départ : QAT (--bits 8 ou 4) ou témoin affiné")
     p.add_argument("--threads", type=int, default=int(os.environ.get("OMP_NUM_THREADS", Config.threads)))
     p.add_argument("--largeurs", type=int, nargs="+", default=list(LARGEURS))
     p.add_argument("--nom", default="")
@@ -336,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--appareil", default="cpu", choices=("cpu", "cuda", "auto"),
                    help="auto : cuda si disponible ; hors configuration (le nom et la reprise n'en dépendent pas)")
     a = p.parse_args(argv)
-    qat = a.bits < 32
+    qat = bool(a.depuis)  # QAT ou témoin affiné : même affinage court
     epochs = a.epochs if a.epochs is not None else (QAT_DEFAUT["epochs"] if qat else Config.epochs)
     lr = a.lr if a.lr is not None else (QAT_DEFAUT["lr"] if qat else Config.lr)
     r = entrainer(Config(nom=a.nom, schema=a.schema, graine=a.graine, epochs=epochs, lr=lr, threads=a.threads,

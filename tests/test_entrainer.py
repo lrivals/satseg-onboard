@@ -186,8 +186,6 @@ def test_qat_depuis_fp32_reprise_et_incertitude(donnees):
 def test_qat_mal_configuree_refusee(donnees):
     with pytest.raises(ValueError, match="FP32"):
         E.Config(bits=4)
-    with pytest.raises(ValueError, match="FP32"):
-        E.Config(depuis="essai")
     with pytest.raises(ValueError, match="bits"):
         E.Config(bits=6, depuis="essai")
     lancer(donnees, "m")
@@ -214,3 +212,59 @@ def test_qat_des_tetes_d_incertitude(donnees, methode):
     assert q["config"]["methode"] == methode and q["normalisation"] == lancer_m["normalisation"]
     u = I.produire("essai_q", donnees / "ck", donnees / "exp", threads=1)
     assert set(I.SCORES_METHODE[methode]) <= set(u["scores"])
+
+
+# ---------------------------------------------------------------- témoin FP32 affiné (décision du 25/12)
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_temoin_affine_meme_depart_sans_quantification(donnees):
+    from satseg import incertitude as I
+
+    fp = lancer(donnees, "t")
+    assert E.Config(depuis="x").nom == "unet_s1f11_region_g0_affine"
+    assert E.variante(E.Config(depuis="x")) == "affine" and E.variante(E.Config()) == "fp32"
+    cfg = config(donnees, depuis="essai", nom="essai_affine", epochs=2)
+    # avant tout affinage (0 époque faite), le modèle du témoin est exactement le FP32 de départ
+    etat, norm = E.depart_fp32(cfg, donnees / "t" / "ck", donnees / "t" / "exp")
+    assert norm.vers_dict() == fp["normalisation"]
+    continu = E.entrainer(cfg, donnees / "t" / "ck", donnees / "t" / "exp")
+    assert continu["normalisation"] == fp["normalisation"] and continu["config"]["bits"] == 32
+    assert continu["parametres"] == fp["parametres"]       # pas de paramètres d'échelle Brevitas
+    avec_qat = E.entrainer(config(donnees, depuis="essai", nom="essai_q4", epochs=2, bits=4),
+                           donnees / "t" / "ck", donnees / "t" / "exp")
+    assert avec_qat["parametres"] > continu["parametres"]
+    # reprise après coupure : même entraînement que d'une traite
+    cfg2 = config(donnees, depuis="essai", nom="essai_affine_bis", epochs=2)
+    assert E.entrainer(cfg2, donnees / "t" / "ck", donnees / "t" / "exp", arret_apres=1) is None
+    repris = E.entrainer(cfg2, donnees / "t" / "ck", donnees / "t" / "exp")
+    assert [h["perte"] for h in repris["historique"]] == pytest.approx([h["perte"] for h in continu["historique"]])
+    u = I.produire("essai_affine", donnees / "t" / "ck", donnees / "t" / "exp", threads=1)
+    assert u["variante"] == "affine" and u["bits"] == 32 and u["depuis"] == "essai"
+    # un témoin ne sert pas de départ (ni à une QAT, ni à un autre témoin)
+    with pytest.raises(ValueError, match="départ FP32"):
+        E.entrainer(config(donnees, depuis="essai_affine", nom="x", bits=4), donnees / "t" / "ck", donnees / "t" / "exp")
+
+
+def test_temoin_part_bien_des_poids_fp32(donnees, monkeypatch):
+    """Le premier chargement de poids du témoin est le ``meilleur.pt`` FP32 de départ, poids pour poids."""
+    import torch as T
+
+    lancer(donnees, "p")
+    depart = T.load(donnees / "p" / "ck" / "essai" / "meilleur.pt", weights_only=True)
+    charges = {}
+    origine_charger = T.nn.Module.load_state_dict
+
+    def charger(self, etat, *a, **k):
+        charges.setdefault("premier", {k2: v.clone() for k2, v in etat.items()})
+        return origine_charger(self, etat, *a, **k)
+
+    monkeypatch.setattr(T.nn.Module, "load_state_dict", charger)
+    E.entrainer(config(donnees, depuis="essai", nom="essai_aff", epochs=1), donnees / "p" / "ck", donnees / "p" / "exp")
+    assert set(charges["premier"]) == set(depart) and all(T.equal(charges["premier"][k], depart[k]) for k in depart)
+
+
+def test_nom_ensemble_du_temoin():
+    from satseg import incertitude as I
+
+    assert I.nom_ensemble(["unet_cs12_region_g0_affine", "unet_cs12_region_g1_affine"]) == \
+        "unet_cs12_region_ensemble2_affine"

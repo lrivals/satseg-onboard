@@ -304,7 +304,7 @@ def produire(nom: str, dossier_checkpoints: Path | None = None, dossier_experien
     exp = Path(dossier_experiences or E.RACINE / "experiments") / nom
     predicteur = Predicteur(cfg.methode, modele, cfg.options, cfg.graine)
     return _passe(predicteur, lambda s: E.jeu_de(cfg, s, norm), E.SPLITS_EVAL_JEU[cfg.jeu][cfg.schema], exp,
-                  cfg.graine, dict(nom=nom, jeu=cfg.jeu, schema=cfg.schema, methode=cfg.methode, bits=cfg.bits,
+                  cfg.graine, dict(nom=nom, jeu=cfg.jeu, schema=cfg.schema, methode=cfg.methode, bits=cfg.bits, depuis=cfg.depuis, variante=E.variante(cfg),
                                    scores=list(SCORES + predicteur.scores_sup)))
 
 
@@ -326,7 +326,8 @@ def produire_ensemble(noms: Sequence[str], nom_sortie: str | None = None, dossie
     cfgs = [c for c, _, _ in charges]
     if any(c.methode != "base" for c in cfgs):
         raise ValueError("un ensemble réunit des modèles « base »")
-    if len({(c.jeu, c.schema, c.bandes, c.bits, json.dumps(c.donnees, sort_keys=True)) for c in cfgs}) != 1:
+    if len({(c.jeu, c.schema, c.bandes, c.bits, bool(c.depuis), json.dumps(c.donnees, sort_keys=True))
+            for c in cfgs}) != 1:
         raise ValueError("modèles d'ensemble de jeux, schémas, bandes, précisions ou données différents")
     if len({c.graine for c in cfgs}) != len(cfgs):
         raise ValueError("deux modèles de l'ensemble ont la même graine")
@@ -335,8 +336,8 @@ def produire_ensemble(noms: Sequence[str], nom_sortie: str | None = None, dossie
     exp = Path(dossier_experiences or E.RACINE / "experiments") / nom_sortie
     predicteur = PredicteurEnsemble([(m, n) for _, n, m in charges])
     return _passe(predicteur, lambda s: E.jeu_de(cfg, s, None), E.SPLITS_EVAL_JEU[cfg.jeu][cfg.schema], exp, 0,
-                  dict(nom=nom_sortie, jeu=cfg.jeu, schema=cfg.schema, methode="ensemble", bits=cfg.bits, membres=list(noms),
-                       scores=list(SCORES + predicteur.scores_sup)))
+                  dict(nom=nom_sortie, jeu=cfg.jeu, schema=cfg.schema, methode="ensemble", bits=cfg.bits,
+                       variante=E.variante(cfg), membres=list(noms), scores=list(SCORES + predicteur.scores_sup)))
 
 
 def main(argv: list[str] | None = None) -> int:
