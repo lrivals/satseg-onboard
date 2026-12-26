@@ -178,6 +178,31 @@ def test_perte_evidentielle_diminue_sur_un_probleme_jouet(forme):
     assert (p["proba"].argmax(1) == cible)[valide].float().mean() > 0.9
 
 
+def test_evidence_eteinte_se_rallume():
+    """Sortie « eau » négative partout (cas du 26/12) : l'évidence repart, alors qu'une ReLU seule reste à 0."""
+    torch.manual_seed(0)
+    x = torch.rand(4, 3, 16, 16)
+    cible = (x[:, 0] > 0.5).long()
+    perte = MT.Perte("evidentielle", 2)
+    eau = {}
+    for crochet in (True, False):
+        torch.manual_seed(1)
+        m = MT.construire("evidentielle", 3, 2, (4, 8))
+        if not crochet:
+            m.evidence = nn.ReLU()
+        with torch.no_grad():
+            m.unet.tete.weight[1] = 0
+            m.unet.tete.bias[1] = -0.5
+        assert m(x)[:, 1].max() == 0
+        opt = torch.optim.Adam(m.parameters(), lr=1e-2)
+        for _ in range(150):
+            opt.zero_grad()
+            perte(m(x), cible).backward()
+            opt.step()
+        eau[crochet] = m(x)[:, 1][cible == 1].gt(0).float().mean().item()
+    assert eau[False] == 0 and eau[True] > 0.9
+
+
 def test_perte_ssn_sans_variance_est_l_entropie_croisee():
     cible, g = _lot()
     mu = torch.randn((2, 2, 8, 8), generator=g)

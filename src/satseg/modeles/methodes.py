@@ -59,14 +59,24 @@ def options_completes(methode: str, options: dict | None = None) -> dict:
 
 # ---------------------------------------------------------------- réseaux
 
+def _gradient_montant(_module, grad_entree, grad_sortie):
+    """Crochet arrière de la ReLU d'évidence : garde le gradient négatif (la perte veut plus d'évidence) là où la ReLU
+    l'annule ; ailleurs, gradient habituel."""
+    g = grad_sortie[0]
+    return (torch.where(g < 0, g, grad_entree[0]),)
+
+
 class ModeleEvidentiel(nn.Module):
     """U-Net suivi d'une ReLU : la sortie ``(B, K, H, W)`` est l'évidence e ≥ 0.
 
     Pourquoi ReLU et pas softplus ni exp : ReLU est dans la liste blanche FINN et devient une ``QuantReLU`` de
     Brevitas, donc des évidences entières non signées en sortie, sans table ni seuil de plus. Softplus n'est pas une
-    brique de la liste blanche, et exp déborde vite en virgule fixe. Le défaut connu de ReLU (gradient nul pour une
-    évidence nulle) ne gêne pas ici : la perte pousse l'évidence de la vraie classe vers le haut, et une évidence nulle
-    des autres classes est justement la cible de la régularisation KL.
+    brique de la liste blanche, et exp déborde vite en virgule fixe.
+
+    Défaut de ReLU : évidence nulle, gradient nul. Mesuré le 26/12/2026 (découpage region, graine 0) : la sortie « eau »
+    est devenue négative sur tous les pixels d'eau, et l'IoU de l'eau est restée à 0 pendant 15 époques. D'où
+    ``_gradient_montant`` : à l'entraînement FP32, une évidence nulle reçoit quand même le gradient qui demande de
+    l'augmenter. La sortie du réseau, donc le graphe exporté, ne change pas.
     """
 
     def __init__(self, n_bandes: int, n_classes: int, largeurs: Sequence[int] = LARGEURS,
@@ -75,6 +85,8 @@ class ModeleEvidentiel(nn.Module):
         self.n_classes = n_classes
         self.unet = UNetCompact(n_bandes, n_classes, largeurs, conv, relu)
         self.evidence = relu()
+        if isinstance(self.evidence, nn.ReLU):  # pas QuantReLU : elle sature aussi en haut
+            self.evidence.register_full_backward_hook(_gradient_montant)
 
     def sans_garde(self, x: torch.Tensor) -> torch.Tensor:
         return self.evidence(self.unet.sans_garde(x))
