@@ -29,6 +29,13 @@ def test_largeurs_et_cout():
     assert U.operations_par_pixel(m, 13) > 0
 
 
+def test_cout_sur_l_appareil_du_modele():
+    """L'entrée de mesure suit l'appareil du modèle (échec vu sur GPU) ; ``meta`` le vérifie sans GPU."""
+    m = U.UNetCompact(13, 2, (8, 16))
+    attendu = U.operations_par_pixel(m, 13)
+    assert U.operations_par_pixel(m.to("meta"), 13) == attendu
+
+
 def test_liste_blanche_finn_acceptee():
     for largeurs in [(16, 32, 64, 128), (8, 16)]:
         U.verifier_operations_finn(U.UNetCompact(13, 2, largeurs), 13)

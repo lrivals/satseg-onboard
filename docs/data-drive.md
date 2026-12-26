@@ -60,12 +60,20 @@ et `*.part` exclus), puis `rclone copy`. `data_archives/` est ignoré par git.
 | Jeu | Taille | Marqueur (`data/…`) | Sur le Drive | Remarque |
 |---|---|---|---|---|
 | sen1floods11 | 1,7 Go (446 puces × 5 couches, 22/12/2026) | `raw/sen1floods11/.complet` | 22/12/2026 (1 756 538 880 octets, taille vérifiée) | sous-ensemble annoté à la main (S1Hand, S2Hand, LabelHand, JRCWaterHand, S1OtsuLabelHand, splits) |
-| cloudsen12 | ~13 Go pour `509/` (estimé à 1,3 Mo par patch), ~17 Go pour `2000/` ; à mesurer après le téléchargement | `raw/cloudsen12/.complet` | — | archive limitée à `509/`, aux métadonnées de la racine et au marqueur ; `2000/` reste local |
+| cloudsen12 | ~13 Go pour `509/` (estimé à 1,3 Mo par patch), ~17 Go pour `2000/` ; à mesurer après le téléchargement | `raw/cloudsen12/.complet` | **non, décision du 23/12/2026 : reste sur le PC** (voir dessous) | archive limitée à `509/`, aux métadonnées de la racine et au marqueur ; `2000/` reste local |
 
 Tailles par `du -shL data/raw/<jeu>` (pour cloudsen12, sans `2000/` :
 `du -shL --exclude=2000 data/raw/cloudsen12`). Après un envoi, remplir la colonne « Sur le
 Drive » avec la date. Quota : environ 23 Go libres sur ce Drive au moment de la mise en place ;
 vérifier `rclone about gdrive:` avant chaque gros envoi.
+
+**cloudsen12 reste sur le PC (décision du 23/12/2026).** Le Drive n'a plus qu'environ 4,9 Go libres, et
+l'archive de `509/` ferait environ 13 Go. CloudSEN12+ est donc téléchargé et gardé en local seulement : ni `pack`,
+ni `push` vers le Drive, et rien n'est retiré du Drive pour lui faire de la place. Pour Colab (choix provisoire et
+réversible du 25/12/2026, pris par Claude en l'absence du responsable) : `notebooks/colab_cs12.ipynb` télécharge le
+jeu depuis Hugging Face dans chaque session (`tools/telecharger.py cloudsen12`, qui écrit aussi
+`cloudsen12_l1c_meta.parquet`), et seules les sorties vont dans `runs/`. Le cache `cache_*` (lecture rapide,
+`python -m satseg.data.jeux cache`) reste hors des archives.
 
 **cloudsen12 et `2000/`** : `tools/telecharger.py cloudsen12 --tailles 509 2000` peut aussi
 récupérer les patchs 2000x2000, beaucoup plus lourds. `pack` les exclut (table `EXCLUDE` de
@@ -102,6 +110,17 @@ epoch, configuration et états aléatoires ; la cellule de setup appelle `restor
 make harvest       # json, csv, md, png, txt (sans poids)
 make harvest-all   # tout, checkpoints compris
 ```
+
+### Notebook L5 (`notebooks/colab_l5.ipynb`)
+
+Entraînements du lot L5 sur GPU (`docs/protocoles-experimentaux.md`). Ouvrir le notebook depuis GitHub dans Colab
+(branche `phase2-incertitude`), choisir un GPU (Exécution > Modifier le type d'exécution), puis Exécution > Tout
+exécuter. Chaque expérience copie `checkpoints/<nom>/` et `experiments/<nom>/` dans `runs/` ; une session coupée
+reprend en relançant tout : ce qui a `incertitude.json` est sauté. Les découpages sont régénérés sur place
+(`python -m satseg.data.splits`) et comparés aux empreintes des CSV du PC. Les modèles `base` de graine 0 entraînés
+sur le PC sont copiés dans `runs/` par rclone (`rclone copy checkpoints/<nom> gdrive:SatSegOnboard/runs/checkpoints/<nom>`,
+de même pour `experiments/<nom>`). Récupérer les sorties sur le PC : `make harvest` (ou `make harvest-all` avec les
+poids).
 
 ## Pièges
 

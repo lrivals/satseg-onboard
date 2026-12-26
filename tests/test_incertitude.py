@@ -10,6 +10,7 @@ import tifffile
 import torch
 from torch import nn
 
+from satseg import metriques as M
 from satseg import entrainer as E
 from satseg import incertitude as I
 from satseg.data import jeux as J
@@ -103,7 +104,7 @@ def test_sorties_formes_et_accord_avec_l_evaluation(donnees):
     so = I.sorties_tuiles(m, val, 1.0)
     n = len(val)
     assert so["confusion"].shape == (n, 2, 2) and so["calib_brut"].shape == (n, 3, 15)
-    assert so["score_msp"].shape == (n, 2, 1000) and so["hist_proba_brut"].shape == (n, 2, 100)
+    assert so["score_msp"].shape == (n, 2, M.N_CASES_SCORE) and so["hist_proba_brut"].shape == (n, 2, 100)
     assert so["moyen_entropie"].shape == (n,) and list(so["groupes"]) == ["Ghana"] * 4 + ["Spain"] * 2
     # T = 1 : rien ne change après « calibration »
     assert np.array_equal(so["calib_brut"], so["calib_temp"]) and np.array_equal(so["score_msp"], so["score_msp_temp"])

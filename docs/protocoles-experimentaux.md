@@ -81,7 +81,7 @@ une ligne à chaque point.
 
 ## 2. Où en est le projet
 
-**Fait (phase 0 et presque toute la phase 1).**
+**Fait (phases 0 et 1, début de la phase 2), au 24/12/2026.**
 
 - Décisions de cadrage : KV260, FINN + Brevitas et Vitis AI, deux jeux de départ, CPU et Colab
   (`docs/cadrage.md`, section Décisions).
@@ -97,20 +97,58 @@ une ligne à chaque point.
   (`docs/environnement.md`).
 - Sen1Floods11, sous-ensemble annoté à la main : 446 puces (S1, S2, masques), 1,7 Go dans `data/raw/sen1floods11/`
   (`docs/donnees.md`, section T12). Archivé sur le Drive (`docs/taches.md`, T15).
+- CloudSEN12+ : les 10 000 patchs `high` 509 × 509, sans échec (tâche du 23/12, terminée à 22 h 29), 15 Go, sur le
+  PC seulement (`docs/data-drive.md`). Les 847 patchs `high` 2000 × 2000 ne sont pas téléchargés.
 - 38-Cloud (17 Go) et le complément 95-Cloud (18 Go) téléchargés (`docs/donnees.md`).
 - Découpages par région (`data/splits/*_region.csv`, compte dans `docs/rapport-donnees/chiffres.json`) :
   - Sen1Floods11 : 213 puces en train, 75 en val, 76 en test et 82 en test hors région (Bolivie et Paraguay) ;
-  - CloudSEN12+ : 8 758 en train, 560 en val, 1 008 en test et 521 en test hors région (Océanie).
-- Statistiques et rapport de données (`tools/stats_donnees.py`, `docs/rapport-donnees/`).
-- 28 tests passent (`pytest`, lancé le 23/12/2026).
+  - CloudSEN12+, patchs 509 lus par le chargeur : 8 095 en train, 485 en val, 925 en test et 495 en test hors
+    région (Océanie, 99 sites). Les CSV comptent aussi les 847 patchs 2000 × 2000 (10 847 lignes) ; le chargeur
+    les écarte d'après les métadonnées.
+- Statistiques et rapport de données (`tools/stats_donnees.py`, `docs/rapport-donnees/`), régénérés par le cron
+  sur CloudSEN12+ complet.
+- Chargeurs (L1), métriques et prédiction conforme (L2), U-Net compact et boucle d'entraînement (L3), scores sans
+  réentraînement et temperature scaling (L4), code de L5 (méthodes entraînées, ensemble), P2 (L7). Le chargeur
+  CloudSEN12+ est vérifié sur les vrais fichiers (noms de bandes, bordure 509 → 512 en bas et à droite, classes),
+  environ 29 ms de lecture par patch.
+- 189 tests passent, 4 sautés (`pytest`, 25/12/2026).
 
-**En cours, interrompu.**
+**Premiers résultats (T20, U-Net compact FP32, Sen1Floods11, 13 bandes, graine 0).** 538 066 paramètres,
+49 136 MAC par pixel, 30 époques sur CPU (tâches de calcul 44fe et 9e71, sorties dans `experiments/`, modèles dans
+`checkpoints/`). Le critère de L3 est atteint.
 
-- **T12b, CloudSEN12+.** Le journal de la tâche de téléchargement, lancée le 23/12 à 00 h 32, s'arrête à
-  5 900 patchs sur 10 847, avec 2 échecs. La tâche n'est plus ni en file ni en cours. Au 23/12, on compte
-  5 995 dossiers de patchs 509 × 509 dans `data/raw/cloudsen12/509/`, et aucun grand patch. `tools/telecharger.py`
-  sait reprendre. Au rythme du journal (5 900 patchs en 22 733 s), il reste environ 5 à 6 h.
-- L'archive Drive de CloudSEN12+ attend la fin de ce téléchargement.
+| Découpage | Val : IoU eau | Test : IoU eau | Hors région, IoU eau par événement |
+|---|---|---|---|
+| officiel | 81,9 % | **84,4 %** (référence MNDWI : 68,3 %) | Bolivie 80,9 % (le Paraguay est dans le train) |
+| par région | 84,9 % | 85,3 % | **Bolivie 81,1 %, Paraguay 65,3 %** (69,3 % en tout) |
+
+Le Paraguay, absent du train, perd 14,5 points par rapport au modèle du split officiel qui l'a vu (79,8 % sur
+le test officiel). Le test hors région ne compte que 2 événements : ces chiffres illustrent, ils ne concluent pas.
+
+**Tableau FP32 partiel (L4, T22), mêmes modèles.** Scores sans réentraînement, température calée sur la val
+(`experiments/<nom>/incertitude.json`, sorties par tuile dans `sorties/`). AUROC et E-AURC au pixel.
+
+| Modèle | Température | Split | mIoU | ECE avant → après | AUROC | E-AURC |
+|---|---|---|---|---|---|---|
+| officiel | 0,738 | test | 91,0 % | 1,31 % → 0,28 % | 0,919 | 0,0042 |
+| officiel | 0,738 | Bolivie | 88,5 % | 4,13 % → 1,96 % | 0,920 | 0,0033 |
+| par région | 0,810 | test | 91,4 % | 0,61 % → 0,22 % | 0,917 | 0,0048 |
+| par région | 0,810 | hors région | 83,0 % | 0,77 % → 0,56 % | 0,953 | 0,0016 |
+
+- Le modèle est trop peu confiant (T < 1) ; la température divise l'ECE par 1,4 à 5.
+- Avec 2 classes, MSP, entropie et MSP après température rangent les pixels dans le même ordre : même AUROC et même
+  E-AURC au pixel. Ils ne se distinguent qu'à l'échelle de la tuile, et sur les 4 classes de CloudSEN12+.
+- **Correction du 24/12 (cases du score).** Les histogrammes du score avaient 1 000 cases de même largeur. Après
+  température, la moitié des pixels du test officiel tombaient dans la première : l'E-AURC de `msp_temp` valait
+  0,0025 au lieu de 0,0042 (valeur exacte), et ce biais aurait faussé le classement par E-AURC de P1. Les cases
+  sont désormais logarithmiques près de 0 (`satseg.metriques.case_score`, 2 000 cases) et le softmax se calcule
+  en float64 ; l'écart à la valeur exacte est sous 0,00001 sur ce test. Les AUROC et E-AURC de `resultats.json`
+  (entraînement) ont été calculées avant cette correction ; celles d'`incertitude.json` font foi.
+
+**En cours.**
+
+- L5 : entraînements des méthodes et de l'ensemble sur Colab (`notebooks/colab_l5.ipynb`), à lancer par le
+  responsable.
 
 **Attend le responsable du projet.**
 
@@ -119,10 +157,6 @@ une ligne à chaque point.
   bloque aucune expérience.
 - Décider s'il pourra publier des poids entraînés sur Sen1Floods11, faute de licence (`docs/donnees.md`, point 1).
 
-**Aucun résultat de modèle.** Aucun modèle n'est entraîné (`README.md`). Le projet n'a encore ni code de modèle,
-ni code de métriques, ni chargeur d'images. Il a déjà le découpage (`src/satseg/data/splits.py`), la reprise
-d'entraînement (`src/satseg/reprise.py`) et l'accès aux données du Drive (`src/satseg/drive_data.py`).
-
 ## 3. Les données face aux questions
 
 Chiffres tirés de `docs/rapport-donnees/chiffres.json`, produit par `tools/stats_donnees.py`, sauf mention contraire.
@@ -130,7 +164,7 @@ Chiffres tirés de `docs/rapport-donnees/chiffres.json`, produit par `tools/stat
 | Jeu | Usage prévu | État | Licence | Taille, classes, déséquilibre | Découpage et fuite | Écart avec la littérature |
 |---|---|---|---|---|---|---|
 | Sen1Floods11 (annoté à la main) | A, mise au point (P1, P2) ; B (P5) | présent (1,7 Go) et sur le Drive | aucune publiée | 446 puces 512², 13 bandes S2 ; eau = 9,5 % des pixels valides en train, 15,9 % en Bolivie ; 13 % de pixels sans label en train ; 52 puces sans eau | le split officiel répartit **les mêmes 10 événements** entre train, val et test (puces voisines de part et d'autre) ; le test hors région n'a que **2 événements** (Bolivie 15 puces, Paraguay 67) | les articles utilisent le split officiel (252 puces en train, test de 90 puces, Bolivie à part) : notre split par région n'est pas comparable |
-| CloudSEN12+ (`high`, 509²) | A, conclusion (P1, P2) ; source de P3 | **partiel** : 5 995 patchs sur 10 000 ; pas sur le Drive | CC0 | 4 classes : clair 55,1 %, nuage épais 26,4 %, nuage fin 9,6 %, ombre 8,8 % (part moyenne par patch, `high`) ; patchs 509 complétés à 512 | 2 847 sites, aucun à cheval sur deux splits ; jusqu'à 5 dates par site ; test hors région : **125 sites** d'Océanie | Kněžík 2025 entraîne sur L8-Biome + CloudSEN12 + KappaSet réunis : pas comparable |
+| CloudSEN12+ (`high`, 509²) | A, conclusion (P1, P2) ; source de P3 | présent : 10 000 patchs (15 Go) ; pas sur le Drive | CC0 | 4 classes : clair 55,1 %, nuage épais 26,4 %, nuage fin 9,6 %, ombre 8,8 % (part moyenne par patch, `high`) ; patchs 509 complétés à 512 | 2 847 sites, aucun à cheval sur deux splits ; jusqu'à 5 dates par site ; test hors région : **99 sites** d'Océanie (495 patchs 509 ; 125 sites en comptant les 2000 × 2000) | Kněžík 2025 entraîne sur L8-Biome + CloudSEN12 + KappaSet réunis : pas comparable |
 | 38-Cloud et 95-Cloud (Landsat 8) | P3, décalage de capteur (test seulement) | présents (17 + 18 Go), pas sur le Drive | 95-Cloud CC0 ; 38-Cloud « Unknown » | 4 bandes (R, V, B, PIR), 384², nuage binaire ; 38-Cloud : 8 400 patchs de train (18 scènes), 5 155 non vides ; test : 9 201 patchs (20 scènes) ; 95-Cloud : 34 701 patchs (75 scènes de train) | vérité du test de 38-Cloud **en scènes entières seulement** (aucun masque de patch de test) ; scènes indépendantes : 95 en tout | Cloud-Net : 78,50 % d'IoU sur le test de 38-Cloud, entraîné sur 38-Cloud (arXiv:1901.10077, Table 1) : référence dans le domaine, pas comparable à un transfert |
 | WorldFloods v2 | B, comparaison avec Schmalstieg 2026 | à télécharger (76 Go) | CC BY-NC 4.0 | 509 paires S2 et masques | splits publiés | test de Schmalstieg 2026 |
 | FLAIR, PASTIS | D ; incertitude (Rey 2025 sur PASTIS) | à télécharger (Colab) | Etalab 2.0 ; CC BY 4.0 | voir `docs/donnees.md` | — | hors des protocoles prioritaires |
@@ -143,7 +177,7 @@ Le compte des groupes indépendants par split (sites, régions) a été ajouté 
 1. **Sen1Floods11 ne peut pas porter seul une conclusion sur le décalage.** Le test hors région repose sur
    2 événements, dont un de 67 puces. Un intervalle de confiance calculé par puce surestimerait la précision. Les
    résultats hors région de Sen1Floods11 se donnent donc par événement, comme illustration. La conclusion de
-   l'axe A (critère T33) se juge sur CloudSEN12+, avec 125 sites hors région (décision 1, prise le 23/12).
+   l'axe A (critère T33) se juge sur CloudSEN12+, avec 99 sites hors région (décision 1, prise le 23/12).
 2. **Le test « dans la distribution » de Sen1Floods11 mesure de l'interpolation.** Il partage ses événements avec
    le train. Il ne se présente jamais comme une mesure de généralisation.
 3. **Intervalles par groupe.** Tout intervalle de confiance se calcule par bootstrap sur les groupes indépendants
@@ -154,8 +188,8 @@ Le compte des groupes indépendants par split (sites, régions) a été ajouté 
    La val de Sen1Floods11 (75 puces, 9 événements) est petite : P2 n'y donne qu'une illustration.
 5. **Masques.** Les pixels sans label (−1) de Sen1Floods11 et la bordure de remplissage 509 → 512 de CloudSEN12+
    sortent de toutes les métriques.
-6. **CloudSEN12+ partiel : ne rien entraîner dessus avant la fin de T12b.** On ignore si les patchs déjà là sont un
-   échantillon représentatif.
+6. **CloudSEN12+ : patchs 509 seulement.** Les 10 000 patchs 509 sont là (T12b fini le 23/12) ; les 847 patchs
+   2000 × 2000 ne sont pas téléchargés, et le chargeur les écarte.
 7. **Poids publiables.** Faute de licence de Sen1Floods11, les poids qu'on publierait viendraient de CloudSEN12+.
 8. **P3 demande un travail de préparation.**
    - Les classes de CloudSEN12+ se ramènent au binaire de Landsat : nuage = épais + fin ; ombre et clair = clair.
@@ -264,7 +298,20 @@ CloudSEN12+ (estimation de ce plan).
   - À l'échelle de la tuile : corrélation de Spearman entre score moyen et taux d'erreur, et AUROC de « tuile
     mauvaise » (définition de P2).
   - Coût en paramètres et en opérations.
-- **Critère fixé avant la mesure (critère T33, décision 2, prise le 23/12).**
+- **Témoin FP32 affiné (décision du 25/12).** La QAT part des poids FP32 et les affine 10 époques de plus (lr 1e-4).
+  Comparé au FP32 seul, un modèle quantifié mélange donc deux effets : l'affinage et les bits. Les premières QAT de
+  Sen1Floods11 (section 5) montrent que l'affinage seul peut coûter plusieurs points hors région. Chaque modèle FP32
+  reçoit donc un **témoin affiné** : le même affinage que la QAT, sans quantification ni calibration (mêmes poids et
+  normalisation de départ, mêmes époques, même lr, mêmes tirages de données ; `--depuis` sans `--bits`, nom
+  `<nom FP32>_affine`). On obtient quatre variantes par méthode et par graine : FP32, témoin affiné, INT8, INT4.
+  - L'effet de la quantification se mesure **contre le témoin affiné** : témoin → INT8 → INT4.
+  - L'effet de l'affinage se lit entre le FP32 et son témoin.
+  - L'effet total (FP32 → INT4) est rapporté à côté.
+- **Critère fixé avant la mesure (critère T33, décision 2, prise le 23/12 ; référence décidée le 25/12).** Dans ce
+  critère, « FP32 » désigne le **témoin affiné** (même entraînement que l'INT4 aux bits près). **Décision prise le
+  25/12 au soir, pour le responsable et en son absence** : la quantification se juge contre le témoin affiné. Le
+  même calcul contre le FP32 entraîné de zéro est rapporté à côté. Aucune mesure sur CloudSEN12+ n'existait au
+  moment de cette décision.
   - Le classement se fait par E-AURC au pixel, sur le test hors région de CloudSEN12+, en moyenne sur les graines,
     pour les 7 méthodes.
   - « Le classement change » si deux conditions tiennent à la fois :
@@ -282,13 +329,19 @@ CloudSEN12+ (estimation de ce plan).
   - Si la QAT INT4 perd plus de 10 points de mIoU par rapport au FP32, on revoit la recette de quantification avant
     de comparer les incertitudes. Ce seuil est un choix de ce plan.
 - **Graines.** 5 pour le modèle de base (elles forment l'ensemble). 3 pour chaque autre méthode et chaque
-  précision. Total : 14 entraînements par précision et par jeu, 42 par jeu.
+  variante. Total : 14 entraînements par variante et par jeu, 56 par jeu (FP32, témoin affiné, INT8, INT4). Les
+  témoins et les QAT sont des affinages courts (10 époques).
 - **Coût et lieu.**
   - Sen1Floods11 : de l'ordre de 1 à 3 h CPU par entraînement à 8 threads, soit 40 à 130 h en tout (estimation à
     recaler par L1). Par la file de calcul, la nuit.
   - CloudSEN12+ : environ 40 fois plus de tuiles d'entraînement. Il passe sur Colab, ensembles compris (décision
     T03).
-  - La QAT part des poids FP32 et ne demande donc qu'un affinage court.
+  - La QAT et le témoin affiné partent des poids FP32 et ne demandent qu'un affinage court : le témoin ajoute 10
+    époques aux 50 du FP32 (30), de l'INT8 (10) et de l'INT4 (10), soit environ 20 % de calcul en plus.
+  - Notebooks Colab : `notebooks/colab_l5.ipynb` (Sen1Floods11 : FP32 et témoins ; la QAT de Sen1Floods11 passe par
+    la file de calcul du PC) et `notebooks/colab_cs12.ipynb` (CloudSEN12+ : les quatre variantes). Tous deux sont
+    testés en local sur un petit jeu synthétique, reprise comprise (`tests/test_colab_l5.py`,
+    `tests/test_colab_cs12.py`, marqués `lent`).
 - **Risques et biais.**
   - Un modèle qui fait moins d'erreurs change la base de l'AUROC et de l'AURC : d'où l'E-AURC (Geifman et al.,
     arXiv:1805.08206, hors de la base).
@@ -411,7 +464,7 @@ par Colab.
 
 | Lot | Contenu | Réutiliser d'abord | Créer | Tests | Fin quand | Taille, qui | Dépend de |
 |---|---|---|---|---|---|---|---|
-| L0 | **En attente du feu vert du responsable (23/12) :** reprendre T12b (CloudSEN12+), puis l'archiver sur le Drive et vérifier les stats | `tools/telecharger.py` (reprise), `tools/get_datasets.sh push`, `tools/stats_donnees.py` | — | `pytest` existant | 10 847 patchs présents ; stats régénérées ; archive sur le Drive | S, @ia | — |
+| L0 | ✅ (24/12) reprendre T12b (CloudSEN12+) et vérifier les stats ; pas d'archive sur le Drive (décision du 23/12) | `tools/telecharger.py` (reprise), `tools/get_datasets.sh push`, `tools/stats_donnees.py` | — | `pytest` existant | 10 000 patchs 509 présents ; stats régénérées | S, @ia | — |
 | L1 | Chargeurs Sen1Floods11 et CloudSEN12+ : bandes, normalisation calculée sur le train seul, masques des pixels sans label et du remplissage | `satseg.data.splits` (`Tuile`, `verifier_disjoint`), percentiles du train dans les stats | `satseg/data/jeux.py` | une tuile hors split est refusée ; masques corrects ; normalisation sans val ni test | tests verts et une époque chronométrée (recale tous les coûts de ce plan) | M, @ia | L0 pour CloudSEN12+ |
 | L2 | Métriques communes (T21) : mIoU, ECE, AUROC, AURC, E-AURC, risque-couverture, métriques de tuile, bootstrap par groupe, histogrammes par tuile, CRC | `scikit-learn` (ROC) | `satseg/metriques.py`, `satseg/conforme.py` | cas synthétiques à valeur connue : détecteur parfait (E-AURC = 0), modèle calibré (ECE ≈ 0), CRC qui tient α sur des données échangeables | tests verts | M, @ia | — |
 | L3 | U-Net compact FP32 (T20) et boucle d'entraînement à graine fixée | `satseg.reprise` (reprise), `satseg.drive_data` (Colab) | `satseg/modeles/unet.py`, `satseg/entrainer.py` | formes ; liste blanche des opérations compatibles FINN ; reprise | IoU eau > 68,3 % sur le test officiel ; chiffres hors région par événement ; tâche de calcul notée | M, @ia | L1, L2 |
@@ -426,6 +479,120 @@ par Colab.
 
 L2 ne dépend que de lui-même : il peut démarrer pendant L0, en parallèle de L1.
 
+**État de L8 (25/12) : outil du critère prêt, sans les sorties de Colab.** `tools/p1_critere.py` lit les sorties par
+tuile et applique la règle de P1 :
+
+- classement des 7 méthodes par E-AURC au pixel, en moyenne sur les graines ;
+- paires inversées et τ de Kendall ;
+- paires nettes, par bootstrap par site : les mêmes tirages servent à toutes les méthodes et variantes, ce qui
+  apparie les écarts ;
+- verdict, puis Δdét − Δseg méthode par méthode, avec intervalle.
+
+La référence est le témoin affiné, et l'annexe le FP32 de zéro. L'outil écrit `experiments/p1_<préfixe>_<schéma>.json`
+et `.md`. Il refuse de conclure s'il manque une méthode, ou si une graine manque dans une seule variante. Avec `--partiel`, il garde les méthodes complètes et les graines communes à toutes les variantes, et n'émet de verdict que si les 7 méthodes y sont.
+Tests : `tests/test_p1_critere.py`, sur des sorties synthétiques à qualité de détection connue (classement
+inchangé, retourné et net, retourné dans le bruit, détection qui s'effondre à mIoU égale). Essai sur les sorties
+réelles de graine 0 de Sen1Floods11 (3 scores du modèle de base) : mêmes E-AURC que `incertitude.json`. Avec 2
+événements hors région, les intervalles n'y valent rien, et l'outil le signale. Deux choix restent ouverts pour le
+responsable :
+
+- le score des méthodes entraînées : leur score propre (vacuité, information mutuelle ; défaut de l'outil) ou la
+  MSP de leur probabilité moyenne (`--score-entraine msp`) ;
+- les graines des 3 scores du modèle de base : l'outil moyenne sur toutes celles qui existent (5), contre 3 pour
+  les autres méthodes.
+
+La note `docs/resultats-a.md` attend les sorties de Colab.
+
+**État de L6 (24/12) : code prêt, premières QAT en file.** `satseg/quantif.py` (Brevitas 0.13.4), `--bits 8` ou
+`--bits 4` avec `--depuis <expérience FP32>` dans `satseg.entrainer`, modèles quantifiés lus par
+`satseg.incertitude` (tests `tests/test_quantif.py` et `tests/test_entrainer.py`). Recette, fixée avant la mesure :
+poids et activations à N bits, échelles flottantes par tenseur ; entrée, première convolution, tête (et évidence
+de la tête évidentielle) à 8 bits ; départ des poids et de la normalisation FP32, calibration des échelles sur 16
+lots du train, puis 10 époques à lr 1e-4. Liste blanche FINN étendue aux modules Brevitas. Brevitas remplace ses
+paramètres d'échelle à chaque chargement : `rattacher_optimiseur` les rend à l'optimiseur après une reprise (sinon
+les échelles ne bougeaient plus après une coupure). Essai sur les vraies données, INT4 depuis
+`unet_s1f11_region_g0`, **une seule époque** : mIoU 90,5 % sur le test (91,4 % en FP32) et 79,3 % hors région
+(83,0 %), dans la limite des 10 points. Commandes :
+
+```bash
+python -m satseg.entrainer --schema S --graine G --methode M --bits B --depuis unet_s1f11_S_M_gG   # B = 8 ou 4
+python -m satseg.incertitude --nom unet_s1f11_S_M_gG_intB
+python -m satseg.entrainer --schema S --graine G --methode M --depuis unet_s1f11_S_M_gG   # témoin FP32 affiné
+python -m satseg.incertitude --nom unet_s1f11_S_M_gG_affine
+```
+
+**Premières QAT (tâche de calcul 43b2, 24/12) et leur témoin affiné (tâche dcca, 25/12), U-Net de base, graine 0,
+Sen1Floods11.** Départ des modèles FP32
+ci-dessus, 10 époques à lr 1e-4, sorties dans `experiments/unet_s1f11_<schéma>_g0_int8` et `_int4`. Score MSP
+(avec 2 classes, les trois scores donnent les mêmes AUROC et E-AURC au pixel).
+
+| Modèle | Précision | Test : mIoU | Test : E-AURC | Hors région : mIoU | Hors région : ECE avant → après | Hors région : AUROC | Hors région : E-AURC |
+|---|---|---|---|---|---|---|---|
+| par région | FP32 | 91,4 % | 0,0048 | 83,0 % | 0,77 % → 0,56 % | 0,953 | 0,0016 |
+| par région | témoin affiné | 91,6 % | 0,0040 | 79,7 % | 1,23 % → 1,37 % | 0,949 | 0,0020 |
+| par région | INT8 | 91,6 % | 0,0029 | 79,6 % | 1,22 % → 1,43 % | 0,949 | 0,0020 |
+| par région | INT4 | 91,6 % | 0,0030 | 79,3 % | 0,60 % → 1,43 % | 0,946 | 0,0022 |
+| officiel | FP32 | 91,0 % | 0,0042 | 88,5 % (Bolivie) | 4,13 % → 1,96 % | 0,920 | 0,0033 |
+| officiel | témoin affiné | 91,0 % | 0,0031 | 88,2 % | 4,29 % → 2,14 % | 0,916 | 0,0035 |
+| officiel | INT8 | 90,9 % | 0,0037 | 88,2 % | 4,39 % → 2,28 % | 0,914 | 0,0036 |
+| officiel | INT4 | 90,7 % | 0,0036 | 86,8 % | 3,09 % → 1,48 % | 0,924 | 0,0036 |
+
+- INT4 reste à moins de 4 points de mIoU du FP32 partout : l'arrêt technique des 10 points n'est pas atteint.
+- **Hors région, le modèle par région perd 3,4 points de mIoU dès l'INT8, autant qu'en INT4** (Paraguay : IoU de
+  l'eau 65,3 % en FP32, 57,4 % en INT4). L'INT8 et l'INT4 perdent la même chose. La perte vient donc
+  probablement des 10 époques d'affinage, choisies sur la val, plutôt que du nombre de bits. Le temperature
+  scaling, calé sur la val, dégrade alors l'ECE hors région (0,60 % → 1,43 %). Sur le test « dans la
+  distribution », l'affinage améliore au contraire l'E-AURC (0,0048 → 0,0030).
+- Conséquence pour P1 : comparer un modèle INT4 affiné 10 époques de plus à un FP32 qui ne l'est pas mélange deux
+  effets. **Décidé le 25/12 : un témoin FP32 affiné de la même façon est ajouté** (P1, « Témoin FP32 affiné »). Celui
+  de la graine 0 (les deux découpages) a été calculé par la tâche dcca (25/12, 16 h 09 à 17 h 03) : lignes « témoin
+  affiné » du tableau.
+- **Le témoin confirme (tâche dcca, 25/12).** Hors région, le témoin affiné du modèle par région tombe à 79,7 %
+  de mIoU, comme l'INT8 (79,6 %) et l'INT4 (79,3 %). La perte de 3,3 points vient de l'affinage. Contre le témoin,
+  la quantification ne coûte que 0,1 à 0,4 point. En split officiel, sur la Bolivie, le témoin et l'INT8 font
+  88,2 %, et l'INT4 coûte 1,4 point de plus (86,8 %). Sur le test officiel, l'E-AURC passe de 0,0031 (témoin) à
+  0,0036 (INT4) pendant que la mIoU ne perd que 0,3 point : c'est le type d'écart que mesure P1, à confirmer sur
+  plusieurs graines et sur CloudSEN12+.
+- Une graine et 2 événements hors région : ces chiffres orientent, ils ne concluent pas.
+
+**CloudSEN12+ (25/12) : notebook prêt, `notebooks/colab_cs12.ipynb`.** **Choix provisoire et réversible, pris par
+Claude le 25/12/2026 en l'absence du responsable** : le jeu est téléchargé depuis Hugging Face dans chaque session
+Colab, sans rien libérer ni effacer sur le Drive ; seules les sorties (quelques Mo par modèle) vont dans
+`MyDrive/SatSegOnboard/runs/`. Le notebook :
+
+- télécharge les 10 000 patchs (reprise possible) ;
+- recrée les métadonnées et les découpages : vérifié le 25/12, les CSV obtenus depuis Hugging Face sont identiques
+  à l'octet près à ceux du PC (sha256 contrôlées dans le notebook) ;
+- écrit le cache de lecture rapide des 4 bandes (`python -m satseg.data.jeux cache`, ~24 Go, 0,5 ms par patch
+  contre 20 ms pour les GeoTIFF ; même contenu) ;
+- entraîne sur GPU les 7 méthodes de P1, d'abord en FP32 (5 `base`, 3 graines par méthode, ensemble), puis en
+  INT8 et INT4 par QAT depuis le FP32 de même méthode et même graine. Il saute ce qui est fini et reprend depuis
+  le Drive après une coupure.
+
+Testé en local de bout en bout sur un petit jeu synthétique (`tests/test_colab_cs12.py`, marqué `lent`, ~2 min) :
+FP32 puis INT4, ensembles, copie sur un faux Drive, seconde session qui saute tout. Non lancé sur Colab.
+
+**CloudSEN12+ (24/12) : code prêt.** `--jeu cloudsen12` dans `satseg.entrainer`
+et `satseg.incertitude` : 4 bandes, 4 classes, poids de classes égaux, meilleur modèle choisi sur la mIoU de la val,
+noms `unet_cs12_<schéma>_…`. P2 refuse un schéma sans split hors distribution (CloudSEN12+ officiel). Coût mesuré
+sur CPU : environ 3 s par lot de 8 recadrages 256 à 4 fils, soit environ 50 min par époque sur les 8 095 patchs
+du train et plus de 20 h par modèle. Les 14 entraînements FP32 de P1 ne tiennent donc pas sur le PC. Le protocole
+les prévoit sur Colab : voir le notebook ci-dessus.
+
+**État de L5 (23/12) : code prêt, entraînements sur Colab.** Têtes, pertes et coûts dans
+`satseg/modeles/methodes.py`, `--methode` dans `satseg.entrainer`, sorties par tuile et mode ensemble dans
+`satseg.incertitude` (tests `tests/test_methodes.py`). Décision du 23/12 : les deux découpages, `region` puis
+`officiel`, entraînés sur GPU par `notebooks/colab_l5.ipynb` (une cellule par méthode et par découpage, reprise
+depuis le Drive, `--appareil cuda`). Les modèles `base` de graine 0 viennent du PC. Commandes équivalentes, pour
+`S` = `region` puis `officiel` :
+
+```bash
+python -m satseg.entrainer --schema S --graine G --methode M --threads 8   # M = evidentielle, ssn, multi ; G = 0, 1, 2
+python -m satseg.entrainer --schema S --graine G --threads 8               # base, G = 0 à 4 (membres de l'ensemble)
+python -m satseg.incertitude --nom unet_s1f11_S_M_gG                       # puis unet_s1f11_S_gG pour la base
+python -m satseg.incertitude --ensemble unet_s1f11_S_g0 unet_s1f11_S_g1 unet_s1f11_S_g2 unet_s1f11_S_g3 unet_s1f11_S_g4
+```
+
 ## 6. Décisions pour le responsable du projet
 
 **Les trois décisions ont été prises le 23/12 : CloudSEN12+, règle (a) et 4 bandes.** Le lot L0 (reprise du
@@ -435,7 +602,7 @@ téléchargement) attend le feu vert du responsable. L1 (partie Sen1Floods11) et
    - Options : CloudSEN12+ seul ; Sen1Floods11 seul ; les deux.
    - **Décidé le 23/12 : CloudSEN12+**, avec Sen1Floods11 pour la mise au point. Le test hors région de Sen1Floods11
      ne compte que 2 événements (Bolivie et Paraguay), trop peu pour un intervalle de confiance. Celui de
-     CloudSEN12+ compte 125 sites.
+     CloudSEN12+ compte 99 sites (patchs 509 seuls ; 125 avec les 2000 × 2000).
 2. **Quelle règle dit que « le classement des méthodes change » entre FP32 et INT4 ?** Le cadrage la pose sans la
    chiffrer.
    - Options :

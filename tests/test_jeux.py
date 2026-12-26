@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import tifffile
+import torch
 from torch.utils.data import DataLoader
 
 from satseg.data import jeux as J
@@ -183,6 +184,19 @@ def test_cloudsen12_patch_manquant_signale(cs):
 
 
 @pytest.mark.filterwarnings("ignore::rasterio.errors.NotGeoreferencedWarning")
+def test_cloudsen12_patchs_2000_ecartes(cs):
+    """Un patch du split marqué 2000 × 2000 dans les métadonnées n'est pas cherché sous 509/."""
+    import pandas as pd
+
+    grand = "ROI_00009__20210101T1"
+    S.ecrire(CS + [Tuile(grand, "train", "SA")], cs["dossier_splits"] / "cloudsen12_region.csv", S.REGION_CLOUDSEN12)
+    pd.DataFrame({"tortilla:id": [t.id for t in CS] + [grand], "real_proj_shape": ["509"] * len(CS) + ["2000"]}
+                 ).to_parquet(cs["racine"] / "cloudsen12_l1c_meta.parquet")
+    jeu = J.CloudSEN12("train", None, **cs)
+    assert len(jeu) == 2 and jeu.ecartes_2000 == 1 and grand not in {t.id for t in jeu.tuiles}
+
+
+@pytest.mark.filterwarnings("ignore::rasterio.errors.NotGeoreferencedWarning")
 def test_cloudsen12_normalisation_train(cs):
     n = J.normalisation_train(J.CloudSEN12("train", None, **cs))
     assert n.bandes == J.BANDES_4 and all(b >= 1000 for b in n.bas)   # la bordure à 0 est exclue
@@ -203,3 +217,37 @@ def test_sen1floods11_reel():
     x = region[0]
     assert x["image"].shape == (13, 512, 512) and x["cible"].shape == (512, 512)
     assert ((x["cible"] == J.IGNORE) == ~x["masque"]).all()
+
+
+CS_REEL = S.BRUT / "cloudsen12"
+
+
+@pytest.mark.skipif(not (CS_REEL / ".complet").is_file() or not (S.SORTIE / "cloudsen12_region.csv").is_file(),
+                    reason="CloudSEN12+ absent")
+@pytest.mark.filterwarnings("ignore::rasterio.errors.NotGeoreferencedWarning")
+def test_cloudsen12_reel():
+    tailles = {sp: len(J.CloudSEN12(sp, None)) for sp in ("train", "val", "test")}
+    region = J.CloudSEN12("test_region", None)
+    assert tailles == {"train": 8095, "val": 485, "test": 925} and len(region) == 495
+    assert {t.region for t in region.tuiles} == set(S.REGION_CLOUDSEN12)
+    x = region[0]
+    assert x["image"].shape == (4, 512, 512) and x["cible"].shape == (512, 512)
+    assert not x["masque"][509:, :].any() and not x["masque"][:, 509:].any()
+    assert set(x["cible"][x["masque"]].unique().tolist()) <= {0, 1, 2, 3}
+    assert ((x["cible"] == J.IGNORE) == ~x["masque"]).all()
+
+
+@pytest.mark.filterwarnings("ignore::rasterio.errors.NotGeoreferencedWarning")
+def test_cloudsen12_cache_identique_aux_geotiff(cs):
+    sans = J.CloudSEN12("train", None, **cs)
+    avant = [sans[i] for i in range(len(sans))]
+    racine = cs["racine"]
+    assert J.construire_cache_cloudsen12(racine, J.BANDES_4, dossier_splits=cs["dossier_splits"]) == (len(CS), 0)
+    assert J.construire_cache_cloudsen12(racine, J.BANDES_4, dossier_splits=cs["dossier_splits"]) == (0, len(CS))
+    avec = J.CloudSEN12("train", None, **cs)
+    assert avec.cache == racine / "cache_B2-B3-B4-B8" and (avec.cache / f"{CS[0].id}.npy").is_file()
+    for a, b in zip(avant, (avec[i] for i in range(len(avec)))):
+        assert all(torch.equal(a[k], b[k]) for k in ("image", "cible", "masque"))
+    # un patch sans image en cache (coupure pendant la construction) est relu dans les GeoTIFF
+    (avec.cache / f"{CS[0].id}.npy").unlink()
+    assert torch.equal(J.CloudSEN12("train", None, **cs)[0]["image"], avant[0]["image"])

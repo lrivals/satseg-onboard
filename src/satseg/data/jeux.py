@@ -208,8 +208,17 @@ class CloudSEN12(JeuTuiles):
     donnée). La bordure de remplissage (lignes et colonnes ≥ ``taille_utile``) vaut 0, c'est-à-dire « clair » dans
     la cible : elle est masquée.
 
-    Pas encore vérifié sur les données réelles (téléchargement T12b incomplet) : seulement sur des fichiers
-    synthétiques de même structure.
+    Les CSV de split comptent aussi les 847 patchs ``high`` 2000 × 2000, rangés sous ``2000/`` et non téléchargés
+    par défaut : ils sont écartés d'après ``real_proj_shape`` de ``cloudsen12_l1c_meta.parquet`` (racine du jeu),
+    leur nombre est dans ``ecartes_2000``. Un patch 509 absent reste une erreur.
+
+    **Cache.** ``python -m satseg.data.jeux cache`` écrit, pour les bandes choisies, ``<racine>/cache_<bandes>/
+    <id>.npy`` (image ``uint16 (C, 512, 512)``) et ``<id>_cible.npy`` (``uint8``), lus environ 40 fois plus vite
+    que les GeoTIFF compressés (0,5 ms contre 20 ms par patch). Le chargeur les prend quand ils existent, sinon il
+    lit les GeoTIFF : le contenu est le même, le cache ne change aucun résultat.
+
+    Vérifié le 24/12/2026 sur les 10 000 patchs réels : noms de bandes ``B01``…``B12`` et ``B8A``, bordure nulle sur
+    les lignes et colonnes 509 à 511 (en bas et à droite), cible dans {0, 1, 2, 3}.
     """
 
     n_classes = 4
@@ -226,10 +235,14 @@ class CloudSEN12(JeuTuiles):
         if inconnues:
             raise ValueError(f"bandes inconnues : {sorted(inconnues)}")
         self.racine = Path(racine) / "509"
+        self.cache = self.dossier_cache(Path(racine), bandes)
         self.taille_utile = taille_utile
         # rasterio lit les bandes numérotées à partir de 1 ; le fichier les nomme B01, B02… B8A…
         self._noms_fichier = tuple(b if b == "B8A" else f"B{int(b[1:]):02d}" for b in bandes)
         tuiles = tuiles_du_split("cloudsen12", split, schema, dossier_splits, ids)
+        grands = self.ids_hors_509(Path(racine))
+        self.ecartes_2000 = sum(t.id in grands for t in tuiles)
+        tuiles = [t for t in tuiles if t.id not in grands]
         self._dossier = {}
         for d in self.DOSSIERS:
             if (self.racine / d).is_dir():
@@ -240,10 +253,37 @@ class CloudSEN12(JeuTuiles):
                                     f"par exemple {manquantes[0]} (téléchargement incomplet ?)")
         super().__init__(tuiles, split, bandes, normalisation, taille_recadrage, graine)
 
+    @staticmethod
+    def ids_hors_509(racine: Path) -> set[str]:
+        """Ids des patchs dont l'image d'origine n'est pas en 509 × 509 (vide sans fichier de métadonnées)."""
+        meta = racine / "cloudsen12_l1c_meta.parquet"
+        if not meta.is_file():
+            return set()
+        import pandas as pd
+
+        m = pd.read_parquet(meta, columns=["tortilla:id", "real_proj_shape"])
+        return set(m.loc[m["real_proj_shape"].astype(str) != "509", "tortilla:id"])
+
     def groupe(self, t: Tuile) -> str:
         return t.id.split("__")[0]
 
+    @staticmethod
+    def dossier_cache(racine: Path, bandes: Sequence[str]) -> Path:
+        return Path(racine) / f"cache_{'-'.join(bandes)}"
+
     def lire(self, t: Tuile) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        f = self.cache / f"{t.id}.npy"
+        if f.is_file():
+            image, cible = np.load(f), np.load(self.cache / f"{t.id}_cible.npy")
+        else:
+            image, cible = self.lire_geotiff(t)
+        masque = cible != self.NODATA_CIBLE
+        masque[self.taille_utile:, :] = False
+        masque[:, self.taille_utile:] = False
+        return image, cible.astype(np.int64), masque
+
+    def lire_geotiff(self, t: Tuile) -> tuple[np.ndarray, np.ndarray]:
+        """Image ``uint16 (C, H, W)`` des bandes choisies et cible brute ``uint8 (H, W)`` lues dans les GeoTIFF."""
         import rasterio
 
         d = self._dossier[t.id]
@@ -256,7 +296,45 @@ class CloudSEN12(JeuTuiles):
             image = r.read(idx)
         with rasterio.open(d / "target.tif") as r:
             cible = r.read(1)
-        masque = cible != self.NODATA_CIBLE
-        masque[self.taille_utile:, :] = False
-        masque[:, self.taille_utile:] = False
-        return image, cible.astype(np.int64), masque
+        return image, cible
+
+
+def construire_cache_cloudsen12(racine: Path = S.BRUT / "cloudsen12", bandes: Sequence[str] = BANDES_4,
+                                schema: str = "region", dossier_splits: Path = S.SORTIE) -> tuple[int, int]:
+    """Écrit le cache de lecture rapide de tous les patchs des découpages ; renvoie (écrits, déjà là).
+    Chaque fichier s'écrit sous un nom temporaire puis est renommé : une coupure ne laisse pas de fichier tronqué."""
+    ecrits = deja = 0
+    presents = {t.split for t in S.lire(Path(dossier_splits) / f"cloudsen12_{schema}.csv")}
+    for split in sorted(presents):
+        jeu = CloudSEN12(split, None, schema, bandes, racine, dossier_splits)
+        jeu.cache.mkdir(parents=True, exist_ok=True)
+        for t in jeu.tuiles:
+            f, fc = jeu.cache / f"{t.id}.npy", jeu.cache / f"{t.id}_cible.npy"
+            if f.is_file() and fc.is_file():
+                deja += 1
+                continue
+            image, cible = jeu.lire_geotiff(t)
+            for chemin, a in ((fc, cible), (f, image)):  # l'image en dernier : sa présence vaut cache complet
+                tmp = chemin.with_name(chemin.name + ".part")
+                with tmp.open("wb") as h:
+                    np.save(h, a)
+                tmp.rename(chemin)
+            ecrits += 1
+    return ecrits, deja
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    p = argparse.ArgumentParser(description="Cache de lecture rapide de CloudSEN12+ (voir CloudSEN12)")
+    p.add_argument("action", choices=["cache"])
+    p.add_argument("--racine", type=Path, default=S.BRUT / "cloudsen12")
+    p.add_argument("--bandes", nargs="+", default=list(BANDES_4))
+    a = p.parse_args(argv)
+    ecrits, deja = construire_cache_cloudsen12(a.racine, a.bandes)
+    print(f"cache {CloudSEN12.dossier_cache(a.racine, a.bandes)} : {ecrits} écrits, {deja} déjà là")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

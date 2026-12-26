@@ -50,6 +50,8 @@ def _cloudsen12(data):
         patch.mkdir(parents=True)
         (patch / "s2l1c.tif").write_bytes(b"img")
     (root / "cloudsen12_l1c_meta.parquet").write_bytes(b"meta")
+    (root / "cache_B2-B3-B4-B8").mkdir()
+    (root / "cache_B2-B3-B4-B8" / "p1.npy").write_bytes(b"cache")
     (root / ".complet").write_text("ok\n")
 
 
@@ -80,7 +82,7 @@ def test_pack_cloudsen12_sans_2000(tmp_path):
     assert "raw/cloudsen12/509/train/p1/s2l1c.tif" in names
     assert "raw/cloudsen12/cloudsen12_l1c_meta.parquet" in names
     assert "raw/cloudsen12/.complet" in names
-    assert not any("/2000" in n for n in names)
+    assert not any("/2000" in n or "cache_" in n for n in names)
 
 
 def test_pack_absent_et_inconnu(tmp_path):

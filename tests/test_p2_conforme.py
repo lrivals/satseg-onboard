@@ -84,3 +84,13 @@ def test_ligne_de_commande(tmp_path):
     assert P.main(["--nom", "m2", "--experiences", str(tmp_path / "exp"), "--seuils-depuis", "m"]) == 0
     r2 = json.loads((exp2 / "p2_conforme.json").read_text())
     assert r2["seuils"] == r["seuils"] and r2["seuils_depuis"] == "m"
+
+
+def test_schema_sans_hors_distribution_refuse(tmp_path):
+    """CloudSEN12+ en split officiel n'a pas de test hors distribution : P2 refuse au lieu de comparer le test à
+    lui-même."""
+    exp = tmp_path / "exp" / "m"
+    exp.mkdir(parents=True)
+    (exp / "resultats.json").write_text(json.dumps({"config": {"schema": "officiel", "jeu": "cloudsen12"}}))
+    with pytest.raises(SystemExit, match="hors distribution"):
+        P.main(["--nom", "m", "--experiences", str(tmp_path / "exp")])

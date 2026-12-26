@@ -115,11 +115,18 @@ def test_auroc_egale_sklearn_avec_ex_aequo():
 
 
 def test_histogramme_egal_au_calcul_exact_sur_la_grille():
-    score = (RNG.integers(0, M.N_CASES_SCORE, 20_000) + 0.5) / M.N_CASES_SCORE
+    score = M.centre_case(RNG.integers(0, M.N_CASES_SCORE, 20_000))
     erreur = RNG.random(score.size) < score
     h = M.histogramme_score(score, erreur)
     assert M.aurc_depuis_comptes(*h) == pytest.approx(M.aurc(score, erreur), rel=1e-10)
     assert M.auroc_depuis_comptes(*h) == pytest.approx(M.auroc(score, erreur), rel=1e-12)
+
+
+def test_cases_du_score_separent_les_petits_scores():
+    """Les scores des pixels justes, très petits, ne sont pas confondus dans une même case."""
+    i = M.case_score(np.array([0.0, 1e-9, 1e-7, 1e-6, 1.1e-6, 1e-3, 0.5, 1.0]))
+    assert (np.diff(i) > 0).all() and i[0] == 0 and i[-1] == M.N_CASES_SCORE - 1
+    assert (M.case_score(M.centre_case(np.arange(M.N_CASES_SCORE))) == np.arange(M.N_CASES_SCORE)).all()
 
 
 def test_score_hors_bornes_refuse():

@@ -133,6 +133,16 @@ def cloudsen12(dest: Path, tailles: list[str], label_types: list[str], limite: i
     import tacoreader
 
     ds = tacoreader.load(TACO)
+    meta_complet = dest / "cloudsen12_l1c_meta.parquet"
+    if not meta_complet.is_file():
+        # Métadonnées de tous les patchs (sert aux découpages, satseg.data.splits) ; vérifié le 25/12/2026 :
+        # redonne les CSV de découpage du PC à l'octet près. Jamais réécrites si elles existent.
+        import pandas as pd
+
+        dest.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(ds.drop(columns=[c for c in ds.columns if c.startswith("internal:") or c == "geometry"],
+                             errors="ignore")).to_parquet(meta_complet.with_suffix(".part"))
+        meta_complet.with_suffix(".part").rename(meta_complet)
     ds = ds[ds["label_type"].isin(label_types) & ds["real_proj_shape"].astype(str).isin(tailles)]
     if limite:
         ds = ds.iloc[:limite]

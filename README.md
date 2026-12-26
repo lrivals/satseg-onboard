@@ -31,4 +31,4 @@ la qualité de segmentation (mIoU) ?**
 - Les données (`data/`), les poids (`checkpoints/`) et les sorties d'expériences (`experiments/`) restent hors de git.
 - Les licences des jeux de données se lisent avant le téléchargement.
 
-État : phase 1 (données et environnement) faite, sauf le téléchargement de CloudSEN12+ en cours ; relecture T16 attendue. Aucun modèle entraîné.
+État : phase 1 (données et environnement) faite, relecture T16 attendue. Phase 2 commencée : U-Net compact FP32 entraîné sur Sen1Floods11 (IoU eau 84,4 % sur le test officiel), méthodes d'incertitude à entraîner sur Colab.
