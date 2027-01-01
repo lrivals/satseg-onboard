@@ -1,0 +1,24 @@
+\garde{16\baselineskip}
+{\small
+\begin{longtable}{lrrrr}
+\caption{IoU de l'eau hors région en FP32, par événement (nombre de tuiles entre parenthèses).}\label{tab:parevenement}\\
+\toprule
+\textbf{Méthode} & \textbf{Graine} & \textbf{Bolivie (15)} & \textbf{Paraguay (67)} & \textbf{Les deux (82)} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Méthode} & \textbf{Graine} & \textbf{Bolivie (15)} & \textbf{Paraguay (67)} & \textbf{Les deux (82)} \\
+\midrule\endhead
+\bottomrule\endfoot
+Base & 0 & 81{,}1\,\% & 65{,}3\,\% & 69{,}3\,\% \\
+Base & 1 & 80{,}4\,\% & 58{,}7\,\% & 64{,}4\,\% \\
+Base & 3 & 80{,}1\,\% & 63{,}0\,\% & 67{,}4\,\% \\
+Évidentielle & 0 & 78{,}8\,\% & 55{,}3\,\% & 61{,}2\,\% \\
+Évidentielle & 1 & 79{,}6\,\% & 55{,}8\,\% & 62{,}0\,\% \\
+Évidentielle & 2 & 81{,}4\,\% & 65{,}9\,\% & 69{,}7\,\% \\
+SSN & 0 & 18{,}5\,\% & 47{,}2\,\% & 40{,}2\,\% \\
+SSN & 1 & 80{,}4\,\% & 60{,}3\,\% & 65{,}3\,\% \\
+Sorties multiples & 0 & 79{,}5\,\% & 58{,}5\,\% & 63{,}8\,\% \\
+Sorties multiples & 1 & 81{,}1\,\% & 61{,}8\,\% & 66{,}7\,\% \\
+\end{longtable}
+\gardesource
+\vspace{-0.8em}\source{experiments/\allowbreak{}unet\_s1f11\_region\_*/\allowbreak{}resultats.json et incertitude.json}\par}

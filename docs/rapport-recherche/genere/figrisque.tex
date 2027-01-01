@@ -1,0 +1,16 @@
+\begin{tikzpicture}[x=8cm,y=12cm]
+\draw[->,soft] (0,0) -- (1.06,0) node[below left,font=\small,yshift=-10pt] {couverture (part des pixels gardés)};
+\draw[->,soft] (0,0) -- (0,0.3) node[above,font=\small] {risque (part d'erreurs)};
+\node[below,font=\scriptsize] at (0.2,0) {0{,}2};
+\node[below,font=\scriptsize] at (0.4,0) {0{,}4};
+\node[below,font=\scriptsize] at (0.6,0) {0{,}6};
+\node[below,font=\scriptsize] at (0.8,0) {0{,}8};
+\node[below,font=\scriptsize] at (1.0,0) {1{,}0};
+\draw[black!15] (0,0.1) -- (1,0.1); \node[left,font=\scriptsize] at (0,0.1) {0{,}1};
+\draw[black!15] (0,0.2) -- (1,0.2); \node[left,font=\scriptsize] at (0,0.2) {0{,}2};
+\fill[accent!15] (0.1,0.0000) -- (0.2,0.0000) -- (0.3,0.0000) -- (0.4,0.0000) -- (0.5,0.0000) -- (0.6,0.1667) -- (0.7,0.1429) -- (0.8,0.2500) -- (0.9,0.2222) -- (1.0,0.2000) -- (1.0,0.2000) -- (0.9,0.1111) -- (0.8,0.0000) -- (0.7,0.0000) -- (0.6,0.0000) -- (0.5,0.0000) -- (0.4,0.0000) -- (0.3,0.0000) -- (0.2,0.0000) -- (0.1,0.0000) -- cycle;
+\draw[accent,line width=1.1pt] (0.1,0.0000) -- (0.2,0.0000) -- (0.3,0.0000) -- (0.4,0.0000) -- (0.5,0.0000) -- (0.6,0.1667) -- (0.7,0.1429) -- (0.8,0.2500) -- (0.9,0.2222) -- (1.0,0.2000);
+\draw[non,dashed,line width=1.1pt] (0.1,0.0000) -- (0.2,0.0000) -- (0.3,0.0000) -- (0.4,0.0000) -- (0.5,0.0000) -- (0.6,0.0000) -- (0.7,0.0000) -- (0.8,0.0000) -- (0.9,0.1111) -- (1.0,0.2000);
+\node[accent,font=\small,above] at (0.72,0.235) {détecteur de l'exemple};
+\node[non,font=\small] at (0.28,0.022) {détecteur parfait};
+\end{tikzpicture}

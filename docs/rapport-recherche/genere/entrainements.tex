@@ -1,0 +1,31 @@
+\garde{22\baselineskip}
+{\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{longtable}{lllrrrrrr}
+\caption{Entraînements terminés et mesurés, tous sur Sen1Floods11. « Retenue » : époque gardée, celle du meilleur IoU de l'eau sur la val. Heures : somme des durées d'époque ; les fils de calcul diffèrent et des calculs ont tourné en parallèle, donc ces durées ne comparent pas les méthodes.}\label{tab:entrainements}\\
+\toprule
+\textbf{Méthode} & \textbf{Découpage} & \textbf{Variante} & \textbf{Graine} & \textbf{Époques} & \textbf{Retenue} & \textbf{Heures} & \textbf{Fils} & \textbf{IoU eau (val)} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Méthode} & \textbf{Découpage} & \textbf{Variante} & \textbf{Graine} & \textbf{Époques} & \textbf{Retenue} & \textbf{Heures} & \textbf{Fils} & \textbf{IoU eau (val)} \\
+\midrule\endhead
+\bottomrule\endfoot
+Base & officiel & FP32 & 0 & 30 & 21 & 1{,}6 & 8 & 81{,}9\,\% \\
+Base & région & FP32 & 0 & 30 & 18 & 1{,}6 & 8 & 84{,}9\,\% \\
+Base & région & FP32 & 1 & 30 & 24 & 1{,}8 & 6 & 85{,}0\,\% \\
+Base & région & FP32 & 3 & 30 & 21 & 1{,}4 & 6 & 84{,}1\,\% \\
+Évidentielle & région & FP32 & 0 & 30 & 24 & 3{,}2 & 3 & 85{,}1\,\% \\
+Évidentielle & région & FP32 & 1 & 30 & 24 & 2{,}9 & 3 & 84{,}9\,\% \\
+Évidentielle & région & FP32 & 2 & 30 & 27 & 1{,}9 & 3 & 84{,}6\,\% \\
+Sorties multiples & région & FP32 & 0 & 30 & 24 & 2{,}4 & 6 & 84{,}9\,\% \\
+Sorties multiples & région & FP32 & 1 & 30 & 24 & 2{,}1 & 6 & 84{,}9\,\% \\
+SSN & région & FP32 & 0 & 30 & 24 & 3{,}0 & 6 & 85{,}1\,\% \\
+SSN & région & FP32 & 1 & 30 & 30 & 1{,}4 & 6 & 84{,}3\,\% \\
+Base & officiel & témoin affiné & 0 & 10 & 3 & 0{,}4 & 8 & 82{,}2\,\% \\
+Base & officiel & INT4 & 0 & 10 & 9 & 0{,}6 & 8 & 81{,}5\,\% \\
+Base & officiel & INT8 & 0 & 10 & 3 & 0{,}4 & 8 & 82{,}0\,\% \\
+Base & région & témoin affiné & 0 & 10 & 10 & 0{,}4 & 8 & 85{,}2\,\% \\
+Base & région & INT4 & 0 & 10 & 10 & 0{,}4 & 8 & 84{,}6\,\% \\
+Base & région & INT8 & 0 & 10 & 10 & 0{,}4 & 8 & 85{,}2\,\% \\
+\end{longtable}
+\gardesource
+\vspace{-0.8em}\source{experiments/\allowbreak{}*/\allowbreak{}resultats.json}\par}

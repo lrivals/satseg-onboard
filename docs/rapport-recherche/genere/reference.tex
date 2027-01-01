@@ -1,0 +1,18 @@
+\garde{11\baselineskip}
+{\small
+\begin{longtable}{lrrrrr}
+\caption{IoU de l'eau du U-Net de base en FP32. (*) Le modèle officiel a vu le Paraguay : valeur sur les 14 tuiles de test de cet événement, contre 67 tuiles pour le découpage par région.}\label{tab:reference}\\
+\toprule
+\textbf{Découpage} & \textbf{Graine} & \textbf{Val} & \textbf{Test} & \textbf{Bolivie} & \textbf{Paraguay} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Découpage} & \textbf{Graine} & \textbf{Val} & \textbf{Test} & \textbf{Bolivie} & \textbf{Paraguay} \\
+\midrule\endhead
+\bottomrule\endfoot
+officiel & 0 & 81{,}9\,\% & 84{,}4\,\% & 80{,}9\,\% & 79{,}8\,\%\,* \\
+par région & 0 & 84{,}9\,\% & 85{,}3\,\% & 81{,}1\,\% & 65{,}3\,\% \\
+par région & 1 & 85{,}0\,\% & 85{,}5\,\% & 80{,}4\,\% & 58{,}7\,\% \\
+par région & 3 & 84{,}1\,\% & 84{,}8\,\% & 80{,}1\,\% & 63{,}0\,\% \\
+\end{longtable}
+\gardesource
+\vspace{-0.8em}\source{experiments/\allowbreak{}unet\_s1f11\_*\_g*/\allowbreak{}resultats.json et incertitude.json}\par}

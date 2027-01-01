@@ -1,0 +1,22 @@
+\garde{14\baselineskip}
+{\small
+\begin{longtable}{lrrrrl}
+\caption{Temperature scaling du modèle de base FP32. $T$ est réglée sur la val seule.}\label{tab:temperature}\\
+\toprule
+\textbf{Découpage et test} & \textbf{Graine} & \textbf{$T$} & \textbf{ECE avant} & \textbf{ECE après} & \textbf{Mieux ?} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Découpage et test} & \textbf{Graine} & \textbf{$T$} & \textbf{ECE avant} & \textbf{ECE après} & \textbf{Mieux ?} \\
+\midrule\endhead
+\bottomrule\endfoot
+officiel, test & 0 & 0{,}74 & 1{,}31\,\% & 0{,}28\,\% & oui \\
+officiel, Bolivie & 0 & 0{,}74 & 4{,}13\,\% & 1{,}96\,\% & oui \\
+par région, test & 0 & 0{,}81 & 0{,}61\,\% & 0{,}22\,\% & oui \\
+par région, hors région & 0 & 0{,}81 & 0{,}77\,\% & 0{,}56\,\% & oui \\
+par région, test & 1 & 0{,}77 & 1{,}00\,\% & 0{,}38\,\% & oui \\
+par région, hors région & 1 & 0{,}77 & 1{,}43\,\% & 1{,}81\,\% & \textbf{non} \\
+par région, test & 3 & 0{,}81 & 0{,}60\,\% & 0{,}21\,\% & oui \\
+par région, hors région & 3 & 0{,}81 & 1{,}04\,\% & 0{,}59\,\% & oui \\
+\end{longtable}
+\gardesource
+\vspace{-0.8em}\source{experiments/\allowbreak{}unet\_s1f11\_*\_g*/\allowbreak{}incertitude.json}\par}
