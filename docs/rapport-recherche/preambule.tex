@@ -1,0 +1,49 @@
+% Préambule commun des rapports de recherche. Compile avec pdflatex, deux passes.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,textcomp,amsmath,amssymb}
+\usepackage[french]{babel}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{microtype,graphicx,xcolor,array,booktabs,longtable,tabularx,multirow,pdflscape,afterpage,adjustbox,enumitem,caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,babel}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\definecolor{accent}{HTML}{2F6F5E}
+\definecolor{ink}{HTML}{1D2321}
+\definecolor{soft}{HTML}{5D6662}
+\definecolor{oui}{HTML}{2F6F5E}
+\definecolor{non}{HTML}{B03A2E}
+\definecolor{incertain}{HTML}{8A6D1E}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{colorlinks=true,linkcolor=accent,urlcolor=accent,citecolor=accent}
+\captionsetup{font=small,labelfont={bf,color=accent}}
+\frenchsetup{SmallCapsFigTabCaptions=false}\addto\captionsfrench{\def\tablename{Tableau}}
+\setlength{\parindent}{0pt}\setlength{\parskip}{0.55em}
+\setlength{\LTcapwidth}{\linewidth}\setlength{\emergencystretch}{3em}
+\renewcommand{\arraystretch}{1.18}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+% Encadrés
+\newtcolorbox{aretenir}[1][À retenir]{colback=accent!5,colframe=accent,title={#1},fonttitle=\bfseries,breakable,boxrule=0.6pt}
+\newtcolorbox{definition}[1]{colback=black!2,colframe=soft,title={#1},fonttitle=\bfseries,breakable,boxrule=0.5pt}
+\newtcolorbox{attention}[1][Limite]{colback=incertain!6,colframe=incertain,title={#1},fonttitle=\bfseries,breakable,boxrule=0.6pt}
+% Verdicts du tableau des hypothèses
+\newcommand{\confirmee}{\textcolor{oui}{\textbf{confirmée}}}
+\newcommand{\rejetee}{\textcolor{non}{\textbf{rejetée}}}
+\newcommand{\nontranchee}{\textcolor{incertain}{\textbf{non tranchée}}}
+\newcommand{\pastestee}{\textcolor{soft}{\textbf{pas encore testée}}}
+% Change de page s'il reste moins de #1 (\needspace laisserait TeX couper la page trop tôt)
+\newcommand{\garde}[1]{\par\penalty0\ifdim\pagetotal>0pt\ifdim\dimexpr\pagegoal-\pagetotal\relax<#1\relax\newpage\fi\fi}
+% Après un tableau en bas de page : allonge la page d'une ligne ou deux pour garder la source avec lui
+\newcommand{\gardesource}{\par\nobreak\ifdim\dimexpr\pagegoal-\pagetotal\relax<2.5\baselineskip\enlargethispage{2\baselineskip}\fi}
+% Contrôles techniques : un seuil passé ou un bon fonctionnement constaté ne confirme aucune hypothèse
+\newcommand{\atteint}{\textcolor{oui}{\textbf{seuil atteint}}}
+\newcommand{\constate}{\textcolor{oui}{\textbf{constaté}}}
+\newcommand{\source}[1]{{\footnotesize\color{soft}Source : #1}}
+\tikzset{boite/.style={draw=accent,line width=0.8pt,rounded corners=3pt,fill=white,align=center,minimum height=1cm,font=\small},
+  fleche/.style={-{Stealth[length=2.4mm]},line width=0.9pt,color=soft}}
+\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0.3pt}
+\newcommand{\titrecourt}{}
+\fancyhead[L]{\small\color{soft}\titrecourt}\fancyhead[R]{\small\color{soft}\thepage}

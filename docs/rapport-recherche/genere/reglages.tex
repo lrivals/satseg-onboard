@@ -1,0 +1,22 @@
+\garde{14\baselineskip}
+{\small
+\begin{longtable}{L{6.6cm}L{4cm}L{4.6cm}}
+\caption{Réglages lus dans la configuration enregistrée avec les résultats (modèle de base, graine 0).}\label{tab:reglages}\\
+\toprule
+\textbf{Réglage} & \textbf{FP32} & \textbf{Affinage (témoin, INT8, INT4)} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Réglage} & \textbf{FP32} & \textbf{Affinage (témoin, INT8, INT4)} \\
+\midrule\endhead
+\bottomrule\endfoot
+Poids de départ & aléatoires & ceux du FP32 \\
+Époques & 30 & 10 \\
+Learning rate initial & 0{,}0010 & 0{,}0001 \\
+Weight decay & 0{,}0001 & 0{,}0001 \\
+Taille de lot & 8 & 8 \\
+Recadrage (pixels), par tuile et par époque & 256, 2 fois & 256, 2 fois \\
+Poids de la classe eau dans la perte & 2 & 2 \\
+Évaluation sur la val & toutes les 3 époques & toutes les 3 époques \\
+\end{longtable}
+\gardesource
+\vspace{-0.8em}\source{experiments/\allowbreak{}unet\_s1f11\_region\_g0/\allowbreak{}resultats.json et unet\_s1f11\_region\_g0\_int4/\allowbreak{}resultats.json}\par}

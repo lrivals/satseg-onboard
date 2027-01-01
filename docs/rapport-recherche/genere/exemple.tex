@@ -1,0 +1,24 @@
+\garde{16\baselineskip}
+{\small
+\begin{longtable}{rllrrlrr}
+\caption{Exemple inventé de dix pixels, du plus sûr au moins sûr. Couverture : part des pixels gardés si l'on s'arrête à cette ligne. Risque : part d'erreurs parmi eux.}\label{tab:exemple}\\
+\toprule
+\textbf{Pixel} & \textbf{Vérité} & \textbf{Prédit} & \textbf{Confiance} & \textbf{MSP} & \textbf{} & \textbf{Couverture} & \textbf{Risque} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Pixel} & \textbf{Vérité} & \textbf{Prédit} & \textbf{Confiance} & \textbf{MSP} & \textbf{} & \textbf{Couverture} & \textbf{Risque} \\
+\midrule\endhead
+\bottomrule\endfoot
+1 & eau & eau & 0{,}99 & 0{,}01 & juste & 10\,\% & 0\,\% \\
+2 & sec & sec & 0{,}98 & 0{,}02 & juste & 20\,\% & 0\,\% \\
+3 & sec & sec & 0{,}95 & 0{,}05 & juste & 30\,\% & 0\,\% \\
+4 & eau & eau & 0{,}92 & 0{,}08 & juste & 40\,\% & 0\,\% \\
+5 & sec & sec & 0{,}90 & 0{,}10 & juste & 50\,\% & 0\,\% \\
+6 & sec & eau & 0{,}85 & 0{,}15 & \textcolor{non}{\textbf{faux}} & 60\,\% & 17\,\% \\
+7 & sec & sec & 0{,}80 & 0{,}20 & juste & 70\,\% & 14\,\% \\
+8 & eau & sec & 0{,}70 & 0{,}30 & \textcolor{non}{\textbf{faux}} & 80\,\% & 25\,\% \\
+9 & sec & sec & 0{,}65 & 0{,}35 & juste & 90\,\% & 22\,\% \\
+10 & eau & eau & 0{,}60 & 0{,}40 & juste & 100\,\% & 20\,\% \\
+\end{longtable}
+\gardesource
+\vspace{-0.8em}\source{exemple calculé par tableaux.py}\par}

@@ -1,0 +1,744 @@
+\input{preambule}
+\input{genere/macros}
+\renewcommand{\titrecourt}{Segmentation d'images satellite embarquée : rapport de recherche}
+\title{\textcolor{accent}{\bfseries Segmentation d'images satellite embarquée}\\[4pt]\large Rapport de recherche :
+questions, expériences, résultats partiels et suite}
+\author{}
+\date{\today}
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\begin{attention}[État : résultats partiels]
+Peu de graines, un seul des deux jeux prévus (Sen1Floods11), et aucune mesure sur carte. INT8 et INT4 sont
+\textbf{émulés sur PC}. Le critère qui doit trancher la question principale (T33) \textbf{n'est pas jugé}. Les
+chiffres de ce document orientent le travail ; ils ne concluent pas.
+\end{attention}
+
+\tableofcontents
+\newpage
+
+% ====================================================================
+\section{Résumé}
+
+\textbf{Question.} Un petit réseau doit segmenter des images satellite à bord, sur une puce FPGA, et signaler ses propres
+erreurs. Pour tenir sur la puce, ses nombres passent de 32 bits à 8 ou 4 bits : c'est la quantification.
+\emph{Dégrade-t-elle la détection d'erreurs plus vite que la qualité de segmentation (mIoU) ?}
+
+\textbf{Réponse actuelle : on ne sait pas encore.} Le jeu qui doit trancher, CloudSEN12+, n'a encore aucun modèle
+entraîné (\runsCloud{} expérience). Sur Sen1Floods11, \nbRuns{} modèles sont entraînés et mesurés, dont \nbRunsQ{}
+quantifiés, tous de la même graine et de la même méthode.
+
+\textbf{Ce que les mesures montrent déjà :}
+\begin{itemize}[nosep]
+\item \textbf{Le petit U-Net segmente correctement.} Avec \parametres{} paramètres, il atteint \eauOfficiel{} d'IoU sur
+  l'eau au test officiel. La règle simple MNDWI est publiée à \mndwi{} sur ce test (une graine).
+\item \textbf{Sur cette graine, la quantification coûte peu en mIoU.} Hors région, INT4 perd \coutBits{} point face à un modèle FP32
+  affiné de la même façon (\miouHorsTemoin{} contre \miouHorsIntQuatre). L'affinage seul avait coûté
+  \coutAffinage{} points. Avec l'autre découpage, l'INT4 perd \coutBitsBol{} point sur la Bolivie.
+\item \textbf{L'effet sur la détection d'erreurs n'a pas de sens stable.} Du témoin affiné à l'INT4, l'indicateur
+  E-AURC (plus bas est meilleur) varie de \detRegTest{} à \detOffTest{} selon le test. Hors région, la hausse est de
+  \detRegHors{} (une graine), alors qu'entre les \nbBase{} graines FP32 il varie déjà d'un facteur \eaBaseFacteur.
+\item \textbf{Le score simple fait mieux que le score sophistiqué, en FP32.} Pour le SSN et les sorties multiples,
+  « 1 $-$ probabilité maximale » repère mieux les erreurs que l'information mutuelle, sur chaque graine mesurée
+  (\nbSSN{} et \nbMulti{} graines).
+\item \textbf{Le doute moyen ne repère pas bien les tuiles ratées.} L'AUROC (1 = tri parfait, 0,5 = hasard) va de
+  \tuileMinTest{} à \tuileMaxTest{} sur le test et de \tuileMinHors{} à \tuileMaxHors{} hors région. Ces valeurs reposent
+  sur peu de tuiles ratées : \tuileMauvTest{} sur \tuileNTest{}, puis \tuileMauvHors{} sur \tuileNHors.
+\end{itemize}
+
+\textbf{Verdicts.} Aucune des 12 hypothèses de recherche n'est confirmée ni rejetée. Deux contrôles techniques ont
+atteint leur seuil, sur une graine (section~\ref{sec:hypotheses}).
+
+\textbf{Ce qui manque :} les graines restantes et l'ensemble de 5 ; la quantification des autres méthodes ; tout
+CloudSEN12+ ; la prédiction conforme ; toute mesure sur carte ; les axes B, C et D.
+
+\begin{aretenir}[Ce que le responsable a à décider]
+\begin{enumerate}[nosep]
+\item Avant de lancer CloudSEN12+ : quel score représente les méthodes entraînées dans le critère T33, et combien de
+  graines compter pour le modèle de base (section~\ref{sec:orientation}).
+\item Confirmer ou non la référence du critère T33, choisie en son absence le 25/12/2026 : le témoin affiné.
+\item Plus tard, quand les mesures seront là : T33 lui-même, continuer sur carte ou passer à la distillation.
+\end{enumerate}
+\end{aretenir}
+
+% ====================================================================
+\section{Contexte et vocabulaire}
+
+\subsection{Le problème}
+La segmentation d'images satellite est un terrain bien occupé. D'après le cadrage du projet, les questions ouvertes
+portent sur le déploiement à bord : tenir dans quelques watts, résister à une région ou à un capteur nouveau, et savoir
+quand la prédiction est fausse. Les travaux trouvés traitent ces trois points séparément. Le projet veut les réunir.
+
+L'effet de la quantification sur la confiance est déjà étudié en classification, avec des résultats qui divergent.
+L'apport visé tient à quatre points réunis : segmentation, décalage de région ou de capteur, mesure sur FPGA, coût
+matériel de l'incertitude. La nouveauté reste à confirmer : deux articles qui pèsent sur elle, Myojin 2020 et Nurzhakyp
+2026, n'ont pas été lus en entier (tâche T06).
+
+\subsection{Les quatre axes}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}L{3.1cm}YL{3.6cm}L{2.2cm}@{}}
+\toprule
+\textbf{Axe} & \textbf{Question} & \textbf{Rôle} & \textbf{État}\\
+\midrule
+A. Signaler ses erreurs & La quantification dégrade-t-elle la détection d'erreurs plus vite que la mIoU ? & axe principal
+  & commencé \\
+B. Distillation & Un petit modèle entièrement entier garde-t-il la robustesse d'un grand ? & repli si A donne un résultat
+  négatif & pas commencé \\
+C. Nouveau capteur & Combien d'images annotées si seule la tête est réentraînée ? & prolonge A & pas commencé \\
+D. Occupation du sol en France & Que vaut un modèle de fondation face à un U-Net, sur le jeu FLAIR ? & indépendant, sans
+  FPGA & pas commencé \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\source{docs/cadrage.md, docs/taches.md}
+
+\subsection{Les mots du rapport}
+\begin{definition}{Images et apprentissage}
+\begin{description}[nosep,leftmargin=1em]
+\item[Segmentation] Donner une classe à chaque pixel : ici eau ou sec, ou bien clair, nuage épais, nuage fin, ombre.
+\item[Tuile] Morceau carré d'image traité d'un coup par le réseau. CloudSEN12+ dit « patch ».
+\item[Bande] Mesure de lumière à une longueur d'onde. Le satellite Sentinel-2 en fournit \nbBandes{}.
+\item[Train, val, test] Parties des données pour apprendre, pour régler, pour mesurer.
+\item[Hors région] Test sur une région absente du train. Le « test » ordinaire partage ses régions avec le train.
+\item[Graine] Nombre qui fixe le hasard d'un entraînement. Plusieurs graines montrent la part de chance.
+\item[U-Net] Réseau de segmentation qui réduit l'image, puis l'agrandit, en gardant les détails par des raccourcis.
+\item[MNDWI] Indice calculé avec deux bandes, vert et infrarouge. Positif, il indique de l'eau. Aucun apprentissage.
+\item[Tête] Dernière couche du réseau, qui sort la réponse.
+\item[Modèle de fondation] Grand réseau préentraîné sur beaucoup d'images, puis adapté à une tâche.
+\item[Distillation] Entraîner un petit réseau (l'élève) à imiter un grand (le professeur).
+\end{description}
+\end{definition}
+
+\begin{definition}{Quantification et matériel}
+\begin{description}[nosep,leftmargin=1em]
+\item[FP32, INT8, INT4] Nombres flottants sur 32 bits, entiers sur 8 bits, entiers sur 4 bits.
+\item[QAT] \emph{Quantization-aware training} : on affine le réseau en simulant déjà les entiers. Outil : Brevitas.
+\item[Émulé] Le PC arrondit les valeurs comme le ferait la puce, mais calcule en flottant. Ce n'est pas la puce.
+\item[Témoin affiné] Modèle FP32 qui reçoit le même affinage que la QAT, sans quantification. Il sépare l'effet de
+  l'affinage de celui des bits.
+\item[FPGA, KV260] Puce dont on configure les circuits ; la carte prévue est une Kria KV260.
+\item[FINN] Outil qui transforme un réseau Brevitas en circuits. Il accepte 4 et 8 bits.
+\item[DPU, Vitis AI] Accélérateur à architecture fixe et son outil. Il ne fait que de l'INT8.
+\end{description}
+\end{definition}
+
+\begin{definition}{Incertitude}
+\begin{description}[nosep,leftmargin=1em]
+\item[MSP] Dans ce projet : 1 $-$ probabilité maximale. Plus c'est haut, plus le réseau doute.
+\item[Entropie] Autre mesure du doute, qui regarde toutes les classes. Avec deux classes, elle range les pixels comme MSP.
+\item[Temperature scaling] Diviser les sorties du réseau par un nombre $T$, réglé sur la val, pour corriger sa confiance.
+\item[Évidentielle] Le réseau sort une quantité de preuves par classe. Peu de preuves donne une \emph{vacuité} élevée.
+\item[SSN] \emph{Stochastic Segmentation Network} : le réseau décrit une famille de cartes possibles ; on en tire 50.
+\item[Sorties multiples] Un tronc commun et trois têtes dont on fait la moyenne (aussi appelé « têtes multiples »).
+\item[Ensemble de 5] Cinq réseaux de graines différentes. Référence haute, cinq fois plus chère.
+\item[Information mutuelle] Désaccord entre les tirages, les têtes ou les réseaux.
+\item[Prédiction conforme] Méthode qui règle un seuil de rejet sur des données réservées, pour garantir un taux d'erreur.
+\end{description}
+\end{definition}
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[node distance=6mm and 7mm]
+\node[boite,text width=2.7cm] (d) {Images Sentinel-2\\découpage par région};
+\node[boite,text width=2.5cm,right=of d] (f) {U-Net FP32\\30 époques};
+\node[boite,text width=2.7cm,right=of f] (q) {Affinage\\témoin, INT8, INT4};
+\node[boite,text width=3.2cm,right=of q] (m) {Mesures sur PC\\qualité, calibration, détection d'erreurs};
+\node[boite,dashed,text width=2.7cm,below=of q] (k) {Carte KV260\\phase 4};
+\node[boite,dashed,text width=3.2cm,below=of m] (t) {Critère T33\\sur CloudSEN12+};
+\draw[fleche] (d)--(f);\draw[fleche] (f)--(q);\draw[fleche] (q)--(m);\draw[fleche,dashed] (m)--(t);
+\draw[fleche,dashed] (t)--(k);
+\end{tikzpicture}
+\caption{Chaîne de traitement. Trait plein : fait au moins une fois. Pointillé : pas encore fait. La carte ne vient
+qu'après la décision T33.}
+\end{figure}
+
+% ====================================================================
+\section{Étapes du projet}
+{\small
+\begin{longtable}{@{}L{1.9cm}L{14.2cm}@{}}
+\caption{Ce qui a été fait, par date.}\\
+\toprule\textbf{Date} & \textbf{Étape}\\\midrule\endfirsthead
+\toprule\textbf{Date} & \textbf{Étape}\\\midrule\endhead
+\bottomrule\endfoot
+22/12/2026 & Cadrage, revue de littérature, plan de tâches. Décisions : carte KV260, deux jeux de départ, axe A d'abord.
+  Licences lues, environnement figé, Sen1Floods11 téléchargé, découpages par région.\\
+23/12/2026 & Protocoles P1 à P5 écrits, avec leurs critères. Trois décisions du responsable : T33 jugé sur CloudSEN12+,
+  règle des 4 paires, 4 bandes. CloudSEN12+ complet (\csPatchs{} patchs). Code des métriques, du U-Net et des
+  méthodes. Premiers entraînements FP32.\\
+24/12/2026 & Défaut trouvé et corrigé dans le calcul de l'E-AURC (section~\ref{sec:eaurc}). Code de la QAT, premiers
+  modèles INT8 et INT4.\\
+25/12/2026 & Témoin FP32 affiné ajouté au protocole, puis calculé. Outil du critère T33 prêt. Notebook
+  CloudSEN12+ prêt, non lancé.\\
+26/12/2026 & Tête évidentielle bloquée à zéro : défaut trouvé et corrigé (section~\ref{sec:evid}).\\
+27/12/2026 & Autres graines et méthodes entraînées sur Sen1Floods11, dans la nuit et la matinée. Tableau T25 partiel.
+  Les derniers résultats lus par ce rapport datent de ce jour ; raison de l'arrêt non écrite dans les documents.\\
+\end{longtable}
+\vspace{-0.8em}\source{historique git, docs/cadrage.md, docs/protocoles-experimentaux.md}\par}
+
+Le plan compte neuf phases, de 0 à 8. La phase 1 (données) est faite, sauf la relecture du pipeline par le responsable
+(T16). Les phases 2 (FP32) et 3 (quantification émulée) sont commencées. Les phases 4 à 7 (carte, axes B, C et D) ne le
+sont pas.
+
+% ====================================================================
+\section{Hypothèses}\label{sec:hypotheses}
+
+Le verdict « pas encore testée » signifie que la mesure demandée par le protocole n'existe pas, même si un essai
+partiel donne une indication. Le tableau~\ref{tab:hypotheses} sépare les hypothèses de recherche (H) des contrôles
+techniques (C), qui disent seulement si l'on peut continuer. \textbf{Aucune hypothèse de recherche n'est confirmée à ce
+jour} : quatre sont non tranchées, faute de critère fixé d'avance ou de mesures suffisantes, et aucune n'est rejetée. Les
+termes E-AURC, $\Delta$dét et $\Delta$seg sont expliqués en
+section~\ref{sec:mesures}. Pour H7 à H9, $\alpha$ est le risque toléré de garder une mauvaise tuile : 0,05 ou
+0,10.
+
+% \afterpage : le texte qui suit remplit la page avant le tableau couché
+\afterpage{%
+\begin{landscape}
+{\footnotesize\setlength{\tabcolsep}{3pt}\renewcommand{\arraystretch}{0.97}
+\begin{longtable}{@{}L{0.7cm}L{5.8cm}L{4.1cm}L{5.5cm}L{5.5cm}L{2.7cm}@{}}
+\caption{Hypothèses et contrôles techniques : tests, critères et verdicts.}\label{tab:hypotheses}\\
+\toprule
+& \textbf{Hypothèse} & \textbf{Test} & \textbf{Critère fixé avant la mesure} & \textbf{Résultat} & \textbf{Verdict}\\
+\midrule\endfirsthead
+\toprule
+& \textbf{Hypothèse} & \textbf{Test} & \textbf{Critère fixé avant la mesure} & \textbf{Résultat} & \textbf{Verdict}\\
+\midrule\endhead
+\bottomrule\endfoot
+\multicolumn{6}{@{}l}{\textbf{Hypothèses de recherche}}\\
+H1 & De FP32 à INT4, le classement des 7 détecteurs d'erreurs change (P1, critère T33) &
+  CloudSEN12+ hors région, E-AURC moyenne sur les graines & Au moins 4 paires inversées sur 21, dont une nette en FP32
+  comme en INT4 (intervalle à 95\,\% par site) & aucun modèle CloudSEN12+ & \pastestee\\
+H2 & À 4 bits, la détection d'erreurs se dégrade plus vite que la mIoU (P1) & idem, méthode par méthode &
+  Intervalle à 95\,\% de $\Delta$dét $-$ $\Delta$seg au-dessus de 0 & Essai sur Sen1Floods11, une graine : signe
+  variable (\deltaPires{} tests sur 4 positifs) & \pastestee\\
+H3 & À 8 bits, rien de net ne change (P1) & Témoin affiné contre INT8 & non fixé avant la mesure (« rien de net » n'est
+  pas chiffré) & mIoU : \coutBitsHuit{} point perdu hors région par région ; E-AURC : sens variable ; une graine & \nontranchee\\
+H4 & La perte hors région des modèles quantifiés vient de l'affinage, pas des bits & Témoin FP32 affiné &
+  non fixé avant la mesure & Par région : affinage \coutAffinage{} points, 4 bits \coutBits{}. Bolivie, officiel :
+  \coutAffinageBol{} et \coutBitsBol{} & \nontranchee\\
+H5 & Une température réglée sur la val ne corrige pas la confiance sous décalage & ECE hors région avant et après &
+  non fixé avant la mesure & ECE améliorée dans \tempMieux{} cas sur \tempTotal{} en FP32, dégradée dans \tempAffinesPire{} cas sur \tempAffinesTotal{} après affinage (base) & \nontranchee\\
+H6 & MSP bat l'entropie, l'ensemble est premier et le SSN deuxième (ordre publié en FP32 sur un autre jeu) &
+  E-AURC en FP32 & non fixé avant la mesure & MSP et entropie équivalentes à 2 classes ; ensemble absent &
+  \nontranchee\\
+H7 & Dans la distribution, la garantie conforme tient (P2, i) & 200 tirages calibration / test & risque moyen
+  $\leq \alpha + 0{,}01$ & outil prêt, \conformes{} sortie & \pastestee\\
+H8 & Un seuil réglé en FP32 casse la garantie en INT4 (P2, iii) & seuil FP32 appliqué à l'INT4 & borne basse à
+  95\,\% du risque au-dessus de $\alpha$ & -- & \pastestee\\
+H9 & Le décalage de région casse la garantie (P2, ii) & test hors région & borne basse à 95\,\% du risque au-dessus de
+  $\alpha$ & -- & \pastestee\\
+H10 & Changer de capteur dégrade plus la détection que changer de région (P3) & \lsScenes{} scènes Landsat 8 contre
+  Océanie & écart d'E-AURC dont l'intervalle à 95\,\% exclut 0 & -- & \pastestee\\
+H11 & L'émulation prédit la carte (P4) & KV260 & écart de mIoU $\leq$ 1 point, d'ECE $\leq$ 0,01, et $\tau \geq$ 0,8 &
+  -- & \pastestee\\
+H12 & La distillation est utile, et l'élève hérite de la confiance du professeur (P5) & hors région & au moins 1 point
+  d'IoU gagné (intervalle excluant 0), E-AURC pas pire ; héritage : E-AURC à 20\,\% près & -- & \pastestee\\
+\midrule
+\multicolumn{6}{@{}l}{\textbf{Contrôles techniques} : conditions pour continuer, pas des hypothèses}\\
+C1 & Le U-Net compact dépasse la règle MNDWI & IoU eau, test officiel de Sen1Floods11 & plus de \mndwi{} (P1 ; graines non précisées) & \eauOfficiel{}, une graine & \atteint\\
+C2 & La recette INT4 ne casse pas la segmentation & mIoU, FP32 contre INT4 & au plus 10 points perdus (P1 ; graines non précisées) & jusqu'à \perteMax{} points ; base seule, une graine & \atteint{} (base)\\
+C3 & Après correction, la tête évidentielle apprend la classe eau & IoU eau sur la val & aucun, vérification ajoutée après la panne & au-dessus de 0 dès la première évaluation, \nbEvid{} graines sur \nbEvid &
+  \constate\\
+\end{longtable}}
+\end{landscape}}
+
+\subsection{Pourquoi ces hypothèses}
+\begin{description}[leftmargin=1em]
+\item[H1 et H2.] Les segmenteurs quantifiés mesurés sur carte dans la littérature lue ne rapportent que l'exactitude et
+  la vitesse. En classification, l'un des articles cités ne voit pas de perte notable à 8 bits mais un effondrement vers
+  4 bits ; un autre voit la calibration se dégrader. Si le classement change, une méthode d'incertitude choisie en FP32
+  peut être le mauvais choix une fois quantifiée.
+\item[H3.] Mêmes sources. C'est la moitié rassurante de l'hypothèse P1.
+\item[H4.] Posée \emph{après} avoir vu les premiers modèles quantifiés perdre autant en INT8 qu'en INT4. Le témoin a été
+  ajouté pour la tester.
+\item[H5.] Un article de classification cité par le protocole trouve la température sans effet sous décalage.
+\item[H6.] Classement publié sur le jeu PASTIS, qui n'est pas comparable. Il sert d'attente, pas de critère.
+\item[H7 à H9.] La prédiction conforme est absente de la littérature réunie par le projet. La question est de savoir si
+  une garantie de risque à bord survit à la quantification et au décalage.
+\item[H10.] L'effet publié d'un changement de capteur est imprévisible : forte chute pour les nuages, léger gain pour les
+  inondations.
+\item[H11.] Un article mesure sur DPU 13,92 points de Jaccard (autre nom de l'IoU) perdus en plus que prévu par
+  l'émulation. Avec FINN, le protocole attend au contraire une égalité exacte.
+\item[H12.] D'après le protocole, personne ne mesure la calibration de l'élève distillé.
+\item[C1 et C2.] Ce sont les arrêts techniques du protocole P1 : si l'un échoue, on corrige avant de comparer les
+  incertitudes. Le seuil de 10 points est un choix du plan. Une graine suffit pour passer l'arrêt tel qu'il est écrit ;
+  elle ne suffit pas pour affirmer un effet général.
+\item[C3.] Contrôle ajouté après l'échec du premier entraînement (section~\ref{sec:evid}). Il dit que la panne a
+  disparu, pas que la méthode est bonne.
+\end{description}
+Les axes C et D ont une question, mais pas d'hypothèse chiffrée. Le protocole n'en écrit pas pour D : sa nouveauté est
+jugée faible.
+
+% ====================================================================
+\section{Données et découpages}
+
+\subsection{Deux jeux, deux rôles}
+\textbf{Sen1Floods11} sert à la mise au point. Il contient \senPuces{} tuiles annotées à la main, prises pendant onze
+inondations. L'eau couvre \senEau{} des pixels étiquetés. \senSansLabel{} des pixels n'ont pas d'étiquette, et sont
+exclus partout. \senSansEau{} tuiles n'ont pas d'eau.
+
+\textbf{CloudSEN12+} doit porter la conclusion. Le projet en lit \csPatchs{} patchs Sentinel-2 annotés par des experts.
+Les classes sont : clair (\csClair), nuage épais (\csEpais), nuage fin (\csFin) et ombre (\csOmbre), en moyenne par patch
+annoté. Seules quatre bandes servent (bleu, vert, rouge, proche infrarouge), pour que les mêmes modèles passent ensuite
+sur Landsat 8.
+
+\input{genere/donnees}
+
+\subsection{Pourquoi découper par région}
+Le découpage officiel de Sen1Floods11 répartit les mêmes dix événements entre train, val et test. Une tuile de test a
+alors souvent une voisine dans le train. Ce test mesure donc de l'interpolation. Le projet retire du train toute
+l'Amérique du Sud : la Bolivie (\senBolivie{} tuiles) et le Paraguay (\senParaguay{} tuiles). Pour CloudSEN12+, c'est
+l'Océanie.
+
+\input{genere/evenements}
+
+\begin{attention}[Deux événements ne font pas une statistique]
+Le test hors région de Sen1Floods11 n'a que \textbf{2 groupes indépendants}, et le Paraguay y pèse \senParaguay{} tuiles
+sur \tuileNHors. Un intervalle de confiance n'y aurait pas de sens. C'est la raison écrite pour juger T33 sur CloudSEN12+, qui
+compte 99 sites hors région.
+\end{attention}
+
+\subsection{Licences}
+CloudSEN12+ est sous CC0, donc libre. L'éditeur de Sen1Floods11 ne publie aucune licence. Le projet s'en sert pour
+entraîner et mesurer, sans redistribuer. Publier des poids entraînés dessus reste à valider par le responsable. Pour
+Landsat 8, le jeu 95-Cloud est en CC0 et la licence de 38-Cloud est inconnue.
+
+% ====================================================================
+\section{Modèles et entraînements}
+
+\subsection{Le réseau}
+Le modèle de base est un U-Net à quatre niveaux (\largeurs{} canaux). Il compte \parametres{} paramètres et \macs{}
+opérations par pixel. Il n'a pas de couche d'attention : avec les outils FPGA courants, ces couches exigent du flottant.
+Il n'utilise que des briques que FINN sait convertir, et un test du dépôt le vérifie.
+
+L'image est ramenée entre 0 et 1 par les centiles 1 et 99 de chaque bande, calculés sur le train seul. L'optimiseur est
+AdamW, avec un learning rate qui décroît en cosinus. Le train est augmenté par retournements et rotations. L'époque gardée
+est celle du meilleur IoU de l'eau sur la val.
+
+\input{genere/reglages}
+
+\subsection{Les familles d'incertitude}
+Toutes partagent ce U-Net. Seules la tête et la perte changent.
+\input{genere/couts}
+En opérations, l'ensemble est le seul choix franchement coûteux. La latence et l'énergie, elles, ne sont pas mesurées.
+
+\subsection{La quantification}
+La recette était fixée avant la mesure. Elle met poids et activations à 8 ou 4 bits, sauf les bords : l'entrée, la
+première convolution et la tête restent à 8 bits. « INT4 » désigne donc un réseau à 4 bits avec des bords à 8 bits. Les
+échelles restent des nombres flottants. Le modèle part des poids FP32, règle ses échelles sur 16 lots du train, puis
+s'affine 10 époques.
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[node distance=5mm and 16mm]
+\node[boite,text width=3.1cm] (fp) {\textbf{FP32}\\entraîné de zéro\\30 époques};
+\node[boite,text width=3.8cm,right=of fp] (te) {\textbf{Témoin affiné}\\+10 époques, 32 bits};
+\node[boite,text width=3.8cm,below=of te] (i8) {\textbf{INT8}\\+10 époques, 8 bits};
+\node[boite,text width=3.8cm,below=of i8] (i4) {\textbf{INT4}\\+10 époques, 4 bits};
+\node[right=12mm of i8,text width=3.3cm,font=\small,align=left,text=accent] (eff) {Effet des bits :\\témoin contre
+  INT8 et INT4};
+\draw[fleche] (fp)--node[above,font=\scriptsize,text=soft]{affinage}(te);
+\draw[fleche] (fp.south) |- (i8.west);\draw[fleche] (fp.south) |- (i4.west);
+\draw[accent,line width=0.8pt] (te.east) -- ++(6mm,0) |- (i4.east);
+\draw[accent,line width=0.8pt] (i8.east) -- (eff.west);
+\end{tikzpicture}
+\caption{Plan d'expérience P1, répété pour chaque méthode et chaque graine. Le plan prévoit \prevusVariante{}
+entraînements par variante, soit \prevusJeu{} par jeu.}
+\end{figure}
+
+\garde{20\baselineskip}
+\subsection{Ce qui est entraîné}
+\input{genere/avancement}
+Sur les \prevusJeu{} entraînements que P1 prévoit pour Sen1Floods11, découpage par région, \faitsRegion{} sont faits et
+mesurés. Pour CloudSEN12+ : \runsCloud.
+
+\input{genere/entrainements}
+Les durées enregistrées totalisent environ \heuresTotal{} heures. Le PC du projet n'a pas de carte graphique (22 fils,
+62 Go de mémoire). Un modèle CloudSEN12+ y demanderait plus de 20 heures, d'après le protocole. D'où le choix de Colab,
+service de calcul en ligne avec carte graphique, pour ce jeu.
+
+% ====================================================================
+\section{Mesures et protocole d'évaluation}\label{sec:mesures}
+
+\subsection{Un exemple de dix pixels}
+Un réseau classe dix pixels et donne sa confiance pour chacun. Il se trompe deux fois : une fois en étant sûr de lui
+(pixel 6), une fois en hésitant (pixel 8).
+\input{genere/exemple}
+
+\begin{definition}{IoU et mIoU : la segmentation est-elle bonne ?}
+Pour une classe, l'IoU divise les pixels communs par les pixels prédits \emph{ou} vrais. Pour l'eau : 3 pixels
+communs sur 5, soit \exEau. Pour le sec : \exSec. La \textbf{mIoU} est leur moyenne : \exMiou. Une classe
+rare pèse autant qu'une classe fréquente. C'est utile ici, où l'eau est rare. Le projet suit aussi l'IoU de l'eau seule.
+\end{definition}
+
+\begin{definition}{ECE (expected calibration error) : la confiance est-elle honnête ?}
+On groupe les pixels par confiance, puis on compare la confiance moyenne au taux de réussite. Ici, avec deux groupes :
+les \exNHaut{} pixels les plus sûrs annoncent \exConfHaut{} et réussissent à \exJusteHaut ; les \exNBas{} autres
+annoncent \exConfBas{} et réussissent à \exJusteBas. L'écart moyen, pondéré par la taille des groupes, est l'ECE :
+\exEce. Zéro est parfait. Le projet utilise 15 groupes.
+\end{definition}
+
+\begin{definition}{AUROC de détection d'erreurs : le doute tombe-t-il sur les erreurs ?}
+On prend un pixel faux et un pixel juste. L'AUROC est la probabilité que le faux ait le doute le plus élevé. Ici,
+\exGagnees{} paires sur \exPaires{} sont dans le bon ordre : \exAuroc. 1 est parfait, 0,5 est le hasard. L'AUROC ne
+dépend que de l'ordre des scores. Avec deux classes, une température ne change pas cet ordre, donc pas l'AUROC.
+\end{definition}
+
+\begin{definition}{Courbe risque-couverture, AURC et E-AURC : que gagne-t-on à écarter les pixels douteux ?}
+On garde d'abord les pixels les plus sûrs, puis on en ajoute. À chaque étape, on note le taux d'erreur parmi les pixels
+gardés : c'est le risque. L'\textbf{AURC} est la moyenne de ce risque (\exAurc). Un détecteur parfait garderait
+les deux erreurs pour la fin, et aurait \exIdeal. L'\textbf{E-AURC} est l'écart entre les deux : \exEaurc. Zéro est
+parfait. Retirer la part idéale aide à comparer deux modèles qui ne font pas le même nombre d'erreurs. C'est pourquoi
+le critère T33 l'utilise.
+\end{definition}
+
+\begin{figure}[ht]\centering
+\input{genere/figrisque}
+\caption{Courbe risque-couverture de l'exemple. La surface colorée illustre l'E-AURC.}
+\end{figure}
+
+\subsection{À l'échelle de la tuile}
+À bord, on garde ou on écarte plutôt une tuile entière. Une tuile est dite \textbf{mauvaise} si le F1 de l'eau y est
+sous 0,5. Le F1 est une autre mesure de recouvrement, proche de l'IoU. On ne le calcule que si l'eau couvre au moins
+0,5\,\% des pixels valides, dans la vérité ou dans la prédiction ; sinon la tuile est comptée bonne. Deux mesures
+s'ajoutent : l'AUROC de « tuile mauvaise », et la corrélation de Spearman entre le score moyen et le taux d'erreur
+(1 = même ordre).
+
+\subsection{Le critère T33}\label{sec:critere}
+Il a été fixé le 23/12/2026, avant toute mesure. Sept méthodes sont classées par E-AURC hors région sur CloudSEN12+ :
+MSP, entropie, MSP avec température, évidentielle, SSN, sorties multiples, ensemble. Cela fait 21 paires. Le classement
+« change » entre FP32 et INT4 si deux conditions tiennent :
+\begin{enumerate}[nosep]
+\item au moins 4 paires sur 21 s'inversent (soit un $\tau$ de Kendall, indice d'accord entre deux classements, sous 0,7) ;
+\item au moins une de ces inversions est nette : l'intervalle à 95\,\% de l'écart exclut 0 en FP32 comme en INT4. Il se
+  calcule en retirant au hasard des \emph{sites}, pas des pixels.
+\end{enumerate}
+Sinon, l'axe A devient un résultat négatif court et l'axe B prend le relais.
+
+Une seconde question est posée méthode par méthode. $\Delta$dét est la hausse relative de l'E-AURC, $\Delta$seg la
+baisse relative de la mIoU. La détection « se dégrade plus vite » si l'intervalle de $\Delta$dét $-$ $\Delta$seg est
+au-dessus de 0.
+
+\textbf{Un point a changé après coup.} Le 25/12, la référence « FP32 » du critère est devenue le témoin affiné. Les
+premiers résultats quantifiés de Sen1Floods11 étaient alors connus, et ce sont eux qui ont motivé le changement. Aucune
+mesure sur CloudSEN12+ n'existait. La décision a été prise en l'absence du responsable. Le calcul contre le FP32
+d'origine sera donné à côté.
+
+\subsection{Une erreur de mesure corrigée}\label{sec:eaurc}
+Le score était rangé dans 1\,000 cases de même largeur. Après température, la moitié des pixels du test officiel
+tombaient dans la première case. D'après le protocole, l'E-AURC valait alors \biaisAvant{} au lieu de \biaisApres. Depuis le 24/12,
+les cases sont plus fines près de zéro. Les fichiers d'entraînement les plus anciens gardent les anciennes valeurs. Ce
+rapport lit donc toutes les mesures de détection dans \texttt{incertitude.json}, qui fait foi d'après le protocole.
+
+% ====================================================================
+\section{Expériences et résultats}
+
+Tous les résultats portent sur \textbf{Sen1Floods11}. Ceux qui comparent des précisions n'ont qu'\textbf{une graine}.
+
+\subsection{Le petit U-Net suffit-il ?}
+\textbf{Question.} Un réseau d'un demi-million de paramètres segmente-t-il assez bien l'eau pour étudier ses erreurs ?
+
+\textbf{Méthode.} Entraînement FP32, comparaison à MNDWI sur le test officiel, puis mesure hors région.
+\input{genere/reference}
+\garde{5\baselineskip}
+\textbf{Lecture.}
+\begin{itemize}[nosep]
+\item Le seuil est dépassé : \eauOfficiel{} contre \mndwi, soit \gainMndwi{} points. La valeur de MNDWI vient d'un
+  article ; le projet ne l'a pas recalculée.
+\item Sur le Paraguay, le modèle qui ne l'a jamais vu (graine 0) fait \paraguayPasVu, contre \paraguayVu{} pour celui
+  qui l'a vu : \paraguayEcart{} points de moins. Les deux valeurs ne portent pas sur les mêmes tuiles (\senParaguay{}
+  contre \paraguayTuilesVu). Une partie de l'écart peut venir de là.
+\item La Bolivie, absente du train dans les deux cas, donne des valeurs voisines.
+\end{itemize}
+
+\subsection{La confiance est-elle honnête, et la température aide-t-elle ?}
+\textbf{Méthode.} $T$ est réglée sur la val, puis appliquée sans retouche aux tests.
+\input{genere/temperature}
+\textbf{Lecture.} Toutes les températures sont sous 1 : le réseau de base doute trop, il n'est pas trop sûr de lui. Sur
+le test ordinaire, la correction marche toujours. Hors région, elle aide dans \tempMieux{} cas sur \tempTotal. Après
+affinage, c'est l'inverse : par région, elle dégrade l'ECE hors région pour le témoin, l'INT8 et l'INT4 de la graine 0
+(\tempAffinesPire{} cas sur \tempAffinesTotal, tableau~\ref{tab:quantif}). Une température réglée sur la val n'est donc pas
+une garantie sous décalage.
+
+Les têtes évidentielle et SSN sont bien moins calibrées avant correction : ECE de \eceEvid{} et \eceSSN{} sur le test.
+Elles aussi doutent trop ($T$ de \tempEvid{} et \tempSSN). Après température, l'ECE tombe à \eceTempEvid{} et
+\eceTempSSN. Comparer les méthodes sur leur ECE brute serait donc trompeur.
+
+\subsection{Quelle méthode repère le mieux les erreurs en FP32 ?}\label{sec:fp32}
+\textbf{Méthode.} Chaque méthode est jugée avec son score propre et avec MSP. La règle du projet : une méthode dont les
+graines sont incomplètes ne se classe pas.
+\input{genere/fptest}
+\begin{figure}[ht]\centering
+\input{genere/figpoints}
+\caption{Détection d'erreurs hors région, un point par graine. Vert : MSP. Rouge : score propre à la méthode. Ocre :
+modèle de base de graine 0 après affinage, sans puis avec quantification.}\label{fig:points}
+\end{figure}
+
+\input{genere/fphors}
+
+\textbf{Lecture.}
+\begin{itemize}[nosep]
+\item \textbf{Avec MSP, aucune méthode ne se détache.} Hors région, l'E-AURC ($\times$1000) vaut \eaBaseHors{} pour la
+  base, \eaSSNMsp{} pour le SSN et \eaMultiMsp{} pour les sorties multiples. Les plages se recouvrent. Sur le test ordinaire, une exception :
+  les \nbEvid{} graines évidentielles donnent \eaEvidTest, toutes au-dessus des \nbBase{} graines de base
+  (\eaBaseTestMin{} à \eaBaseTestMax), donc moins bien.
+\item \textbf{L'information mutuelle fait nettement moins bien.} Elle donne \eaSSNPropre{} pour le SSN et
+  \eaMultiPropre{} pour les sorties multiples. C'est vrai pour chaque graine, sur les deux tests. Mais il n'y a que
+  deux graines par méthode.
+\item \textbf{La vacuité n'apporte rien ici.} Pour la tête évidentielle, elle fait comme MSP (\eaEvidHors{} hors région).
+\item \textbf{MSP, entropie et MSP avec température sont indiscernables au pixel.} C'est attendu : avec deux classes, les
+  trois rangent les pixels dans le même ordre. Trois des sept méthodes de T33 ne peuvent donc se séparer que sur les
+  quatre classes de CloudSEN12+.
+\item \textbf{Le hasard de l'entraînement pèse lourd.} Pour la base, l'E-AURC hors région va de \eaBaseMin{} à
+  \eaBaseMax{} selon la graine.
+\end{itemize}
+
+\garde{20\baselineskip}
+\subsection{Résultat négatif : un SSN s'effondre hors région}
+\input{genere/parevenement}
+Avec la graine 0, le SSN trouve très mal l'eau de Bolivie : \ssnBolivieA{} d'IoU, contre \ssnBolivieB{} avec
+la graine 1. Sa mIoU hors région tombe à \ssnMiouA{} (graine 1 : \ssnMiouB). L'IoU de l'eau sur la val ne l'annonçait
+pas : les deux graines y font \ssnValA{} et \ssnValB. La cause n'est pas établie. Deux leçons : la val ne protège pas
+d'un échec hors région, et l'AUROC peut rester haute alors que la segmentation est mauvaise.
+
+\subsection{Échec corrigé : la tête évidentielle bloquée à zéro}\label{sec:evid}
+\textbf{Ce qui s'est passé.} La tête finit par une ReLU, fonction qui remplace les valeurs négatives par zéro. Or une
+sortie à zéro ne reçoit plus de signal pour apprendre. Lors du premier entraînement (découpage par région, graine 0), la
+sortie « eau » est devenue négative sur tous les pixels d'eau. L'IoU de l'eau est restée à 0 pendant 15 époques.
+
+\textbf{Correction (26/12/2026, 23 h).} Pendant l'entraînement FP32, une sortie nulle reçoit désormais le signal qui lui
+demande d'augmenter. Le calcul fait par le réseau ne change pas. Un test du dépôt reproduit le blocage et vérifie le
+remède.
+\input{genere/correction}
+
+\begin{aretenir}[Quels entraînements datent d'avant ou d'après ?]
+\begin{itemize}[nosep]
+\item \textbf{Avant :} un seul, interrompu le 26/12. Il est rangé à part, n'a aucun fichier de résultats, et n'entre dans
+  aucun tableau.
+\item \textbf{Après :} les \nbEvid{} modèles évidentiels de ce rapport (graines 0, 1 et 2). C'est établi : leur script de
+  lancement s'arrête si le code corrigé est absent, leurs fichiers datent du 27/12, et leur IoU n'est jamais à 0.
+\item \textbf{Non concernés :} tous les autres modèles, qui n'ont pas cette tête.
+\end{itemize}
+\end{aretenir}
+\textbf{Risque restant.} La correction ne s'applique pas à la version quantifiée de la ReLU. Le code dit pourquoi :
+celle-ci sature aussi vers le haut. Aucun modèle évidentiel quantifié n'existe encore. Il faudra vérifier que le blocage ne
+revient pas.
+
+\subsection{Que change la quantification ?}\label{sec:quantif}
+\textbf{Question.} De FP32 à INT8 puis INT4, que perdent la segmentation et la détection d'erreurs ?
+
+\textbf{Méthode.} Modèle de base, graine 0, score MSP, deux découpages. INT8 et INT4 sont émulés sur PC.
+\input{genere/quantif}
+
+\garde{5\baselineskip}
+\textbf{Lecture, segmentation.}
+\begin{itemize}[nosep]
+\item Hors région, la mIoU passe de \miouHorsFp{} (FP32) à \miouHorsIntHuit{} (INT8) et \miouHorsIntQuatre{} (INT4). Lu
+  seul, ce résultat accuserait la quantification.
+\item Le témoin affiné, sans quantification, tombe déjà à \miouHorsTemoin. L'affinage coûte donc \coutAffinage{}
+  points et les 4 bits \coutBits{} point.
+\item En découpage officiel, sur la Bolivie, c'est l'inverse : l'affinage coûte \coutAffinageBol{} point et les 4 bits
+  \coutBitsBol. La part de chacun dépend donc du cas, et H4 reste non tranchée.
+\item L'arrêt technique des 10 points est loin : la perte la plus forte est de \perteMax{} points.
+\end{itemize}
+
+\input{genere/deltas}
+
+\textbf{Lecture, détection d'erreurs.}
+\begin{itemize}[nosep]
+\item Du témoin à l'INT4, l'E-AURC se dégrade plus vite que la mIoU sur \deltaPires{} tests sur 4. Cela va dans le sens de
+  l'hypothèse, mais ces 4 tests ne viennent que de 2 modèles de départ.
+\item Mais sur le quatrième, elle baisse (\detRegTest), donc s'améliore, à mIoU presque égale. Rien dans les documents
+  n'explique qu'un réseau à 4 bits détecte mieux ses erreurs. Une variation d'un entraînement à l'autre est possible ;
+  il faut d'autres graines pour le savoir.
+\item Hors région, l'INT4 fait passer l'E-AURC de \eaHorsTemoin{} à \eaHorsIntQuatre{} ($\times$1000). L'écart est de
+  \eaEcartBitsHors{} ; entre les \nbBase{} graines FP32, l'étendue est de \eaBaseEcart{} (\eaBaseMin{} à \eaBaseMax). Sur le
+  test ordinaire, l'écart est de \eaEcartBitsTest{} pour une étendue de \eaBaseTestEcart. L'écart dû aux bits est donc plus
+  petit que l'étendue entre graines.
+\item Cette comparaison ne prouve pas que l'effet est nul. Le témoin et l'INT4 partent des mêmes poids : leur écart peut
+  être plus stable que celui de deux graines indépendantes. Seules des paires témoin et INT4 sur d'autres graines le
+  diront. En découpage officiel, il n'y a qu'une graine : aucune comparaison n'est possible.
+\item L'écart $\Delta$dét $-$ $\Delta$seg compare deux pourcentages de nature différente. L'E-AURC est très petite : un
+  faible écart absolu y fait une grande variation relative.
+\end{itemize}
+
+\begin{attention}[Ce qu'on ne peut pas dire]
+Ni « la quantification dégrade la détection d'erreurs », ni « elle ne la dégrade pas ». Il faut plusieurs graines, toutes
+les méthodes, et CloudSEN12+.
+\end{attention}
+
+\subsection{Peut-on repérer une tuile ratée ?}\label{sec:tuiles}
+\textbf{Question.} Le score moyen d'une tuile dit-il s'il faut la jeter ? C'est la base du protocole P2.
+\input{genere/tuiles}
+\textbf{Lecture.} Le score moyen suit bien le \emph{taux d'erreur} de la tuile (Spearman élevé, plus faible pour le SSN).
+Mais il sépare mal les tuiles \emph{mauvaises} au sens du protocole.
+\begin{itemize}[nosep]
+\item \textbf{Le signe n'est pas inversé.} Partout, un score plus haut veut dire plus de doute, et c'est la tuile mauvaise
+  qui doit avoir le score haut. Le même score donne un Spearman positif avec le taux d'erreur.
+\item \textbf{Les effectifs sont petits.} Sur le test, \tuileMauvTest{} tuiles mauvaises sur \tuileNTest{} selon le modèle :
+  le rang d'une seule peut déplacer l'AUROC de \tuilePas. Hors région, \tuileMauvHors{} sur \tuileNHors. Ces valeurs sont
+  donc instables. L'AUROC est sous 0,5 pour \tuileSousHasard{} modèles sur \tuileModeles{} au test, mais ce sont les mêmes
+  tuiles à chaque fois, pas \tuileModeles{} preuves indépendantes.
+\item \textbf{Sur le test, le taux d'erreur réel ne ferait guère mieux.} À la place du doute, il donnerait une AUROC de
+  \tuileErrTest{} seulement. Une tuile mauvaise n'est donc pas une tuile avec beaucoup de pixels faux : elle a surtout peu
+  d'eau. La part d'eau médiane y est de \tuileEauMauvTest{} selon le modèle, contre \tuileEauAutresTest{} dans les autres
+  tuiles où le F1 est calculé. Une petite surface d'eau mal trouvée fait chuter le F1, mais laisse presque tous les pixels
+  justes et sûrs.
+\item \textbf{Hors région, le score est en cause aussi.} Le taux d'erreur réel y donnerait \tuileErrHors, contre
+  \tuileMinHors{} à \tuileMaxHors{} pour le doute moyen.
+\end{itemize}
+Les documents du projet ne commentent pas ce résultat ; cette lecture est celle du rapport, sur les valeurs par tuile déjà
+sauvegardées. Il compte pour la suite : avec ce score, une garantie conforme pourrait n'être tenue qu'en rejetant beaucoup
+de bonnes tuiles.
+
+\subsection{Ce qui est prêt mais sans résultat}
+\begin{itemize}[nosep]
+\item \textbf{CloudSEN12+} : notebook Colab complet, testé sur un petit jeu synthétique. Aucun résultat sur les vraies
+  données.
+\item \textbf{Critère T33} : outil écrit et testé sur des données synthétiques. Il refuse de conclure si une méthode ou une
+  graine manque.
+\item \textbf{Prédiction conforme (P2)} : outil écrit, \conformes{} résultat.
+\end{itemize}
+
+% ====================================================================
+\section{Limites}
+\begin{enumerate}
+\item \textbf{Rien n'est mesuré sur une carte.} INT8 et INT4 sont émulés. La littérature montre que l'émulation peut se
+  tromper de plusieurs points. L'INT8 émulé ici n'est pas non plus celui du DPU, dont les échelles sont des puissances
+  de 2.
+\item \textbf{Une seule graine quantifiée}, sur la méthode de base. Aucune méthode d'incertitude entraînée n'a été
+  quantifiée. La question de l'axe A porte pourtant sur leur classement.
+\item \textbf{Graines FP32 incomplètes} : \nbBase{} sur 5 pour la base, \nbSSN{} sur 3 pour le SSN, \nbMulti{} sur 3 pour
+  les sorties multiples. L'ensemble de 5 n'existe pas.
+\item \textbf{Un seul jeu, deux classes, deux événements hors région.} Ce rapport ne donne donc aucun intervalle de
+  confiance.
+\item \textbf{Le test ordinaire est optimiste} : il partage ses inondations avec le train.
+\item \textbf{Les choix restants se feront après avoir vu Sen1Floods11.} On sait déjà que l'information mutuelle y fait
+  moins bien que MSP. Choisir le score de T33 maintenant reste acceptable si c'est écrit avant les mesures de
+  CloudSEN12+, en disant ce qui était connu.
+\item \textbf{Nouveauté non confirmée}, tant que les deux articles de T06 ne sont pas lus.
+\end{enumerate}
+
+\subsection{Écarts entre les documents du projet}
+Ce rapport garde la source la plus récente. Les écarts trouvés :
+\begin{itemize}[nosep]
+\item Le tableau T25 du dépôt a été écrit avant les dernières graines (tableau~\ref{tab:ecart}). Ses moyennes diffèrent
+  donc des tableaux~\ref{tab:fptest} et~\ref{tab:fphors}. Il ne montre que le SSN de graine 0, celui qui s'effondre.
+\item Le README et le protocole annoncent les méthodes d'incertitude « à entraîner sur Colab ». Les scripts de lancement
+  montrent que les modèles mesurés ont été entraînés sur le PC.
+\item Le plan de tâches commence par « rien n'est commencé » et liste deux fois T10 à T15, avec et sans la marque
+  « fait ».
+\item Le protocole P2 annonce 560, 1\,008 et 521 patchs CloudSEN12+ (val, test, hors région). Ces comptes incluent les
+  grands patchs, non téléchargés. Le jeu lu en a \csVal, \csTest{} et \csHors.
+\item Le protocole P3 parle de 42 modèles, soit trois variantes de \prevusVariante{}. P1 en compte désormais quatre,
+  soit \prevusJeu. Rien ne dit si P3 doit inclure les témoins.
+\end{itemize}
+\input{genere/ecart}
+
+% ====================================================================
+\garde{14\baselineskip}
+\section{Orientation}\label{sec:orientation}
+
+\garde{10\baselineskip}
+\subsection{Décisions prises et raisons}
+{\small
+\begin{longtable}{@{}L{4.6cm}L{1.6cm}L{9.6cm}@{}}
+\caption{Décisions écrites dans les documents du projet.}\\
+\toprule\textbf{Décision} & \textbf{Date} & \textbf{Raison écrite}\\\midrule\endfirsthead
+\toprule\textbf{Décision} & \textbf{Date} & \textbf{Raison écrite}\\\midrule\endhead
+\bottomrule\endfoot
+Axe A d'abord & 22/12 & B et C réutilisent ses modèles, ses données et son banc de mesure.\\
+Carte KV260, FINN et Vitis AI & 22/12 & Le DPU ne fait que de l'INT8 ; l'INT4 sur carte passe par FINN. Le DPU rend
+  l'INT8 comparable aux travaux publiés.\\
+Autonomie jusqu'à T33 & 22/12 & Arrêt obligatoire à T33 et avant tout travail sur carte. Raison non écrite.\\
+T33 jugé sur CloudSEN12+ & 23/12 & Sen1Floods11 n'a que 2 événements hors région, contre 99 sites.\\
+Règle des 4 paires & 23/12 & Le cadrage ne chiffrait pas « le classement change ». Pourquoi cette option plutôt qu'une
+  seule inversion nette : raison non écrite.\\
+4 bandes & 23/12 & Mêmes modèles utilisables sur Landsat 8, entrée plus légère pour la carte.\\
+Témoin affiné & 25/12 & Comparer un INT4 affiné à un FP32 non affiné mélange deux effets.\\
+\end{longtable}}
+
+\subsection{Ce qui vient ensuite}
+\textbf{Prévu par le plan :}
+\begin{enumerate}[nosep]
+\item finir les graines de Sen1Floods11, puis l'ensemble de 5 ;
+\item entraîner CloudSEN12+ sur Colab : d'abord en FP32, puis le témoin, l'INT8 et l'INT4 ;
+\item appliquer P2 aux sorties sauvegardées, soit quelques minutes de calcul d'après le protocole ;
+\item calculer le critère T33, écrire la note de résultats, et s'arrêter pour la décision.
+\end{enumerate}
+
+\textbf{Choix encore ouverts, d'après le protocole :}
+\begin{itemize}[nosep]
+\item \textbf{Le score des méthodes entraînées dans T33} : leur score propre (défaut de l'outil) ou MSP. Ce choix peut
+  peser sur le verdict, puisque les deux scores diffèrent fortement (figure~\ref{fig:points}).
+\item \textbf{Les graines du modèle de base} : 5, toutes celles prévues, ou 3 comme les autres méthodes.
+\end{itemize}
+
+\begin{aretenir}[Propositions de ce rapport, absentes du plan]
+\begin{itemize}[nosep]
+\item Écrire les deux choix ci-dessus dans le protocole \textbf{avant} le premier résultat de CloudSEN12+.
+\item Donner aussi les écarts absolus d'E-AURC à côté de $\Delta$dét $-$ $\Delta$seg.
+\item Avant de lancer P2, décider si un F1 bas sur très peu d'eau doit compter comme tuile « mauvaise »
+  (section~\ref{sec:tuiles}). Changer la règle après ces mesures devra être écrit.
+\item Contrôler l'IoU de l'eau dès les premières époques de la première QAT évidentielle.
+\end{itemize}
+\end{aretenir}
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[node distance=7mm and 9mm]
+\node[boite,text width=3.6cm] (a) {Fixer par écrit les 2 choix ouverts de T33};
+\node[boite,text width=4.2cm,right=of a] (b) {CloudSEN12+ sur Colab\\\prevusJeu{} entraînements prévus};
+\node[boite,text width=3.2cm,right=of b] (c) {Critère T33\\note de résultats};
+\node[boite,text width=5.2cm,below=14mm of b] (n) {\textbf{Axe B}, distillation\\(résultat négatif court sur A)};
+\node[boite,text width=3.2cm,below=14mm of c] (o) {\textbf{Carte KV260}\\protocole P4};
+\draw[fleche] (a)--(b);\draw[fleche] (b)--(c);
+\draw[fleche] (c.south west)--node[left=2mm,font=\scriptsize]{classement inchangé}(n.north);
+\draw[fleche] (c)--node[right,font=\scriptsize]{il change}(o);
+\end{tikzpicture}
+\caption{Suite de l'axe A. La décision à la fourche revient au responsable. La première étape est une proposition de ce
+rapport ; les autres viennent du plan.}
+\end{figure}
+
+\subsection{Ce qui ferait changer la route}
+\begin{itemize}[nosep]
+\item \textbf{Le classement ne change pas} (T33) : résultat négatif court sur A, et B prend le relais.
+\item \textbf{L'INT4 perd plus de 10 points de mIoU} sur une autre méthode ou sur CloudSEN12+ : revoir la recette de
+  quantification avant de comparer les incertitudes.
+\item \textbf{Le contrôle de P2 échoue dans la distribution} : c'est un défaut du code, à corriger avant d'aller plus loin.
+\item \textbf{Le modèle échoue sur Landsat 8} (IoU nuage sous 0,3) : P3 se réduit à demander si l'incertitude signale
+  l'échec.
+\item \textbf{Myojin 2020 ou Nurzhakyp 2026 répondent déjà à la question} : la nouveauté de A serait à revoir.
+\end{itemize}
+
+% ====================================================================
+\section{Journal des versions}
+\begin{tabular}{@{}ll@{}}
+\toprule\textbf{Date} & \textbf{Changement}\\\midrule
+01/01/2027 & Première version. Résultats arrêtés au 27/12/2026.\\
+\bottomrule
+\end{tabular}
+
+\appendix
+\section{Source de chaque tableau}
+Chaque tableau chiffré est écrit par \texttt{tableaux.py}, et porte sa source sous lui. Les fichiers
+\texttt{experiments/} et \texttt{chiffres.json} ne sont pas suivis par git. Pour tout refaire :
+\begin{verbatim}
+python3 tableaux.py --donnees DOSSIER_DES_RESULTATS
+pdflatex rapport.tex && pdflatex rapport.tex
+\end{verbatim}
+{\small
+\begin{longtable}{@{}L{5.8cm}L{10.2cm}@{}}
+\toprule\textbf{Tableau ou figure} & \textbf{Source}\\\midrule\endhead
+\bottomrule\endfoot
+\ref{tab:donnees}, \ref{tab:evenements} & \texttt{docs/rapport-donnees/chiffres.json}\\
+\ref{tab:reglages}, \ref{tab:entrainements}, \ref{tab:correction}, \ref{tab:couts} &
+  \texttt{experiments/*/resultats.json} ; « avant » ou « après » la correction : script de lancement\\
+\ref{tab:avancement} & présence des fichiers de résultats, comparée au protocole P1\\
+\ref{tab:reference}, \ref{tab:parevenement} & \texttt{resultats.json} (par événement) et \texttt{incertitude.json} ;
+  MNDWI : \texttt{docs/protocoles-experimentaux.md}\\
+\ref{tab:temperature}, \ref{tab:fptest}, \ref{tab:fphors}, \ref{tab:quantif}, \ref{tab:deltas}, figure
+  \ref{fig:points} & \texttt{experiments/*/incertitude.json}\\
+\ref{tab:tuiles} & \texttt{incertitude.json} et valeurs par tuile \texttt{sorties/*.npz}\\
+\ref{tab:ecart} & \texttt{docs/tableau-t25-region.md}\\
+\ref{tab:exemple} & exemple inventé, calculé par \texttt{tableaux.py}\\
+\ref{tab:hypotheses} & critères : \texttt{docs/protocoles-experimentaux.md} ; résultats : tableaux ci-dessus\\
+\end{longtable}}
+\end{document}

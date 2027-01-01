@@ -1,0 +1,21 @@
+{
+  "depot": [
+    "README.md",
+    "docs/cadrage.md",
+    "docs/protocoles-experimentaux.md",
+    "docs/taches.md",
+    "docs/donnees.md",
+    "docs/litterature.md",
+    "docs/environnement.md",
+    "docs/tableau-t25-region.md"
+  ],
+  "donnees": [
+    "experiments/unet_*/resultats.json",
+    "experiments/unet_*/incertitude.json",
+    "experiments/unet_*/sorties/test.npz",
+    "experiments/unet_*/sorties/test_region.npz",
+    "experiments/*/p2_conforme.json",
+    "experiments/nuit_l5_evidentielle.sh",
+    "docs/rapport-donnees/chiffres.json"
+  ]
+}

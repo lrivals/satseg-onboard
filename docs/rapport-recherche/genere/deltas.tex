@@ -1,0 +1,26 @@
+\garde{18\baselineskip}
+{\small
+\begin{longtable}{L{3.8cm}lrrr}
+\caption{$\Delta$dét : hausse relative de l'E-AURC ; $\Delta$seg : baisse relative de la mIoU. Positif = dégradation. Une seule graine, sans intervalle : ce tableau montre la taille des écarts, pas un verdict.}\label{tab:deltas}\\
+\toprule
+\textbf{Découpage et test} & \textbf{Passage} & \textbf{$\Delta$dét} & \textbf{$\Delta$seg} & \textbf{$\Delta$dét $-$ $\Delta$seg} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Découpage et test} & \textbf{Passage} & \textbf{$\Delta$dét} & \textbf{$\Delta$seg} & \textbf{$\Delta$dét $-$ $\Delta$seg} \\
+\midrule\endhead
+\bottomrule\endfoot
+par région, test & témoin affiné $\to$ INT8 & $-$26{,}9\,\% & +0{,}0\,\% & $-$26{,}9\,pts \\
+ & témoin affiné $\to$ INT4 & $-$23{,}9\,\% & +0{,}0\,\% & $-$24{,}0\,pts \\
+ & FP32 $\to$ INT4 & $-$37{,}4\,\% & $-$0{,}1\,\% & $-$37{,}2\,pts \\
+par région, hors région & témoin affiné $\to$ INT8 & +1{,}0\,\% & +0{,}1\,\% & +0{,}9\,pts \\
+ & témoin affiné $\to$ INT4 & +10{,}9\,\% & +0{,}5\,\% & +10{,}4\,pts \\
+ & FP32 $\to$ INT4 & +37{,}1\,\% & +4{,}4\,\% & +32{,}7\,pts \\
+officiel, test & témoin affiné $\to$ INT8 & +18{,}8\,\% & +0{,}1\,\% & +18{,}7\,pts \\
+ & témoin affiné $\to$ INT4 & +16{,}3\,\% & +0{,}3\,\% & +16{,}1\,pts \\
+ & FP32 $\to$ INT4 & $-$13{,}9\,\% & +0{,}3\,\% & $-$14{,}2\,pts \\
+officiel, Bolivie & témoin affiné $\to$ INT8 & +1{,}8\,\% & $-$0{,}0\,\% & +1{,}8\,pts \\
+ & témoin affiné $\to$ INT4 & +3{,}4\,\% & +1{,}6\,\% & +1{,}8\,pts \\
+ & FP32 $\to$ INT4 & +8{,}8\,\% & +2{,}0\,\% & +6{,}9\,pts \\
+\end{longtable}
+\gardesource
+\vspace{-0.8em}\source{experiments/\allowbreak{}unet\_s1f11\_*\_g0*/\allowbreak{}incertitude.json}\par}

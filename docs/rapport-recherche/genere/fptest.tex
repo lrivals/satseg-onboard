@@ -1,0 +1,24 @@
+\garde{27\baselineskip}
+{\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{longtable}{@{}L{1.8cm}rL{2.3cm}L{1.9cm}L{2.5cm}L{2.7cm}L{2.5cm}@{}}
+\caption{Méthodes en FP32, découpage par région, test « dans la distribution ». Moyenne des graines, puis (min – max). Mesures au pixel. mIoU et AUROC : plus haut est meilleur ; ECE et E-AURC : plus bas est meilleur.}\label{tab:fptest}\\
+\toprule
+\textbf{Méthode} & \textbf{Graines} & \textbf{mIoU (\%)} & \textbf{Score} & \textbf{ECE (\%)} & \textbf{AUROC} & \textbf{E-AURC ($\times$1000)} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Méthode} & \textbf{Graines} & \textbf{mIoU (\%)} & \textbf{Score} & \textbf{ECE (\%)} & \textbf{AUROC} & \textbf{E-AURC ($\times$1000)} \\
+\midrule\endhead
+\bottomrule\endfoot
+Base & 3 / 5 & 91{,}4 \mbox{(91{,}1 – 91{,}5)} & MSP & 0{,}74 \mbox{(0{,}60 – 1{,}00)} & 0{,}918 \mbox{(0{,}915 – 0{,}921)} & 4{,}19 \mbox{(3{,}14 – 4{,}80)} \\
+ &  &  & entropie &  & 0{,}918 \mbox{(0{,}915 – 0{,}921)} & 4{,}19 \mbox{(3{,}14 – 4{,}80)} \\
+ &  &  & MSP, température & 0{,}27 \mbox{(0{,}21 – 0{,}38)} & 0{,}918 \mbox{(0{,}915 – 0{,}921)} & 4{,}19 \mbox{(3{,}14 – 4{,}80)} \\
+Évidentielle & 3 / 3 & 91{,}2 \mbox{(90{,}9 – 91{,}4)} & vacuité & 11{,}64 \mbox{(11{,}01 – 12{,}22)} & 0{,}919 \mbox{(0{,}914 – 0{,}923)} & 5{,}37 \mbox{(5{,}11 – 5{,}75)} \\
+ &  &  & MSP &  & 0{,}920 \mbox{(0{,}915 – 0{,}923)} & 5{,}36 \mbox{(5{,}10 – 5{,}73)} \\
+SSN & 2 / 3 & 91{,}0 \mbox{(90{,}4 – 91{,}6)} & information mutuelle & 19{,}39 \mbox{(18{,}11 – 20{,}67)} & 0{,}691 \mbox{(0{,}596 – 0{,}786)} & 13{,}55 \mbox{(7{,}49 – 19{,}61)} \\
+ &  &  & MSP &  & 0{,}899 \mbox{(0{,}896 – 0{,}902)} & 3{,}20 \mbox{(3{,}16 – 3{,}25)} \\
+Sorties multiples & 2 / 3 & 91{,}7 \mbox{(91{,}5 – 92{,}0)} & information mutuelle & 1{,}05 \mbox{(0{,}67 – 1{,}44)} & 0{,}824 \mbox{(0{,}798 – 0{,}850)} & 5{,}80 \mbox{(3{,}97 – 7{,}63)} \\
+ &  &  & MSP &  & 0{,}918 \mbox{(0{,}917 – 0{,}918)} & 3{,}36 \mbox{(2{,}78 – 3{,}95)} \\
+Ensemble de 5 & 0 / 1 & -- & -- & -- & -- & -- \\
+\end{longtable}
+\gardesource
+\vspace{-0.8em}\source{experiments/\allowbreak{}unet\_s1f11\_region\_*/\allowbreak{}incertitude.json}\par}

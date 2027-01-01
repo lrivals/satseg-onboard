@@ -1,0 +1,30 @@
+\garde{21\baselineskip}
+{\footnotesize
+\begin{longtable}{L{3.6cm}lrrrrrr}
+\caption{Modèle de base, graine 0, score MSP : FP32, témoin affiné, INT8 et INT4 émulés sur PC. ECE avant et après température ; E-AURC multipliée par 1000.}\label{tab:quantif}\\
+\toprule
+\textbf{Découpage et test} & \textbf{Variante} & \textbf{mIoU} & \textbf{IoU eau} & \textbf{ECE av.} & \textbf{ECE ap.} & \textbf{AUROC} & \textbf{E-AURC} \\
+\midrule\endfirsthead
+\toprule
+\textbf{Découpage et test} & \textbf{Variante} & \textbf{mIoU} & \textbf{IoU eau} & \textbf{ECE av.} & \textbf{ECE ap.} & \textbf{AUROC} & \textbf{E-AURC} \\
+\midrule\endhead
+\bottomrule\endfoot
+par région, test & FP32 & 91{,}4\,\% & 85{,}3\,\% & 0{,}61\,\% & 0{,}22\,\% & 0{,}917 & 4{,}80 \\
+ & témoin affiné & 91{,}6\,\% & 85{,}6\,\% & 0{,}80\,\% & 0{,}21\,\% & 0{,}921 & 3{,}95 \\
+ & INT8 & 91{,}6\,\% & 85{,}5\,\% & 0{,}79\,\% & 0{,}20\,\% & 0{,}922 & 2{,}89 \\
+ & INT4 & 91{,}6\,\% & 85{,}5\,\% & 0{,}88\,\% & 0{,}20\,\% & 0{,}918 & 3{,}01 \\
+par région, hors région & FP32 & 83{,}0\,\% & 69{,}3\,\% & 0{,}77\,\% & 0{,}56\,\% & 0{,}953 & 1{,}61 \\
+ & témoin affiné & 79{,}7\,\% & 63{,}2\,\% & 1{,}23\,\% & 1{,}37\,\% & 0{,}949 & 1{,}99 \\
+ & INT8 & 79{,}6\,\% & 63{,}0\,\% & 1{,}22\,\% & 1{,}43\,\% & 0{,}949 & 2{,}00 \\
+ & INT4 & 79{,}3\,\% & 62{,}6\,\% & 0{,}60\,\% & 1{,}43\,\% & 0{,}946 & 2{,}20 \\
+officiel, test & FP32 & 91{,}0\,\% & 84{,}4\,\% & 1{,}31\,\% & 0{,}28\,\% & 0{,}919 & 4{,}17 \\
+ & témoin affiné & 91{,}0\,\% & 84{,}3\,\% & 1{,}36\,\% & 0{,}28\,\% & 0{,}921 & 3{,}09 \\
+ & INT8 & 90{,}9\,\% & 84{,}1\,\% & 1{,}36\,\% & 0{,}27\,\% & 0{,}920 & 3{,}67 \\
+ & INT4 & 90{,}7\,\% & 84{,}0\,\% & 0{,}92\,\% & 0{,}18\,\% & 0{,}923 & 3{,}59 \\
+officiel, Bolivie & FP32 & 88{,}5\,\% & 80{,}9\,\% & 4{,}13\,\% & 1{,}96\,\% & 0{,}920 & 3{,}33 \\
+ & témoin affiné & 88{,}2\,\% & 80{,}4\,\% & 4{,}29\,\% & 2{,}14\,\% & 0{,}916 & 3{,}51 \\
+ & INT8 & 88{,}2\,\% & 80{,}4\,\% & 4{,}39\,\% & 2{,}28\,\% & 0{,}914 & 3{,}57 \\
+ & INT4 & 86{,}8\,\% & 78{,}2\,\% & 3{,}09\,\% & 1{,}48\,\% & 0{,}924 & 3{,}63 \\
+\end{longtable}
+\gardesource
+\vspace{-0.8em}\source{experiments/\allowbreak{}unet\_s1f11\_*\_g0*/\allowbreak{}incertitude.json}\par}
