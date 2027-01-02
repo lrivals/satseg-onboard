@@ -25,6 +25,16 @@ plusieurs Go de bibliothèques CUDA). Le test de fumée vérifie les imports (to
 torchgeo, tacoreader), fait passer un tenseur 1x4x64x64 dans une `QuantConv2d` Brevitas à poids 4 bits et vérifie que
 `torch.cuda.is_available()` vaut `False`.
 
+Toute la suite de tests, un processus par fichier, 4 à la fois (les autres options vont à pytest, par exemple
+`-m "not lent"` pour écarter les essais des notebooks) :
+
+```bash
+.venv/bin/python tools/lancer_tests.py
+```
+
+La commande échoue si le nombre de tests exécutés diffère de celui que pytest trouve. `python -m pytest` lance les mêmes
+tests l'un après l'autre.
+
 Pour limiter les threads d'un calcul : `OMP_NUM_THREADS=4 .venv/bin/python ...` (ou `torch.set_num_threads(4)`).
 
 Après un changement de dépendance : modifier `pyproject.toml`, installer dans un environnement neuf, relancer le test,
