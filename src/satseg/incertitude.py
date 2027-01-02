@@ -233,9 +233,10 @@ def ecrire_sorties(chemin: Path, sorties: dict[str, np.ndarray]) -> Path:
     return chemin
 
 
-def charger_sorties(chemin: Path) -> dict[str, np.ndarray]:
+def charger_sorties(chemin: Path, cles: Sequence[str] | None = None) -> dict[str, np.ndarray]:
+    """Toutes les sorties, ou seulement ``cles`` (celles qui existent) : chaque tableau se décompresse à part."""
     with np.load(chemin, allow_pickle=False) as f:
-        return {k: f[k] for k in f.files}
+        return {k: f[k] for k in f.files if cles is None or k in cles}
 
 
 def resumer(sorties: dict[str, np.ndarray], score: str, indices: np.ndarray | None = None) -> dict[str, float]:

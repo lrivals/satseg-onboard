@@ -152,3 +152,17 @@ def test_score_msp_des_methodes_entrainees(tmp_path):
     ecrire(tmp_path, {v: QUAL for v in ("fp32", "affine", "int8", "int4")}, np.random.default_rng(8), n_groupes=5)
     r = P.analyser(tmp_path, "m", "region", n_tirages=20, score_entraine="msp")
     assert r["score_entraine"] == "msp" and r["comparaisons"]["affine->int4"]["complet"]
+
+
+def test_raccourcis_de_calcul_au_bit_pres():
+    """Sommes par groupe et mIoU par tirage : exactement les valeurs des formules directes, comptes non entiers."""
+    rng = np.random.default_rng(9)
+    c = 10.0 ** rng.uniform(-6, 6, (200, 4, 4))
+    c[::3, 1], c[::3, :, 1] = 0, 0                   # classe absente
+    c[0] = 0                                         # aucune classe
+    np.testing.assert_array_equal(P._miou_tirages(c), [M.miou(x) for x in c])
+    g = rng.integers(0, 7, 200)
+    attendu = np.zeros((7, 4, 4))
+    np.add.at(attendu, g, c)
+    noms = np.array([f"S{i}" for i in range(7)])
+    np.testing.assert_array_equal(P._par_groupe({"c": c, "groupes": noms[g]}, np.arange(200), noms, "c"), attendu)

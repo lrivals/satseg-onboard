@@ -100,7 +100,8 @@ def _par_groupe(sorties: dict, ordre: np.ndarray, noms_groupes: np.ndarray, cle:
     if not np.array_equal(noms_groupes[g], groupes):
         raise ValueError("groupes des tuiles différents de ceux de la première expérience")
     out = np.zeros((len(noms_groupes),) + v.shape[1:], np.float64)
-    np.add.at(out, g, v)
+    for i, tuile in zip(g, v):  # tuile par tuile, dans l'ordre : mêmes additions, au bit près, que np.add.at
+        out[i] += tuile
     return out
 
 
@@ -108,12 +109,22 @@ def _eaurc(h: np.ndarray) -> float:
     return M.eaurc_depuis_comptes(h[0], h[1])
 
 
+def _miou_tirages(c: np.ndarray) -> np.ndarray:
+    """``satseg.metriques.miou`` de chaque matrice de ``c`` ``(n_tirages, K, K)``, au bit près, sans boucle."""
+    vp = np.diagonal(c, axis1=1, axis2=2)
+    union = c.sum(1) + c.sum(2) - vp
+    presente = union > 0
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(presente, vp / union, 0.0).sum(1) / presente.sum(1)  # aucune classe : 0 / 0 = nan
+
+
 def serie(experiences: Path, noms: list[str], score: str, split: str, ids_ref: np.ndarray | None,
           noms_groupes: np.ndarray, poids: np.ndarray) -> tuple[Serie, np.ndarray]:
     """Charge les sorties de ``noms`` et calcule la série ; renvoie aussi les ids (triés) pour l'alignement."""
     e_full, m_full, e_t, m_t = [], [], [], []
     for nom in noms:
-        s = charger_sorties(experiences / nom / "sorties" / f"{split}.npz")
+        s = charger_sorties(experiences / nom / "sorties" / f"{split}.npz",
+                            ("ids", "groupes", "confusion", f"score_{score}"))
         ordre = np.argsort(s["ids"])
         ids = s["ids"][ordre]
         if ids_ref is not None and not np.array_equal(ids, ids_ref):
@@ -126,7 +137,7 @@ def serie(experiences: Path, noms: list[str], score: str, split: str, ids_ref: n
         e_full.append(_eaurc(h.sum(0)))
         m_full.append(M.miou(c.sum(0)))
         e_t.append([_eaurc(x) for x in np.tensordot(poids, h, axes=1)])
-        m_t.append([M.miou(x) for x in np.tensordot(poids, c, axes=1)])
+        m_t.append(_miou_tirages(np.tensordot(poids, c, axes=1)))
     return Serie(noms, float(np.mean(e_full)), float(np.mean(m_full)), np.mean(e_t, axis=0),
                  np.mean(m_t, axis=0)), ids_ref
 
@@ -197,7 +208,8 @@ def analyser(experiences: Path, prefixe: str, schema: str, split: str = "test_re
                          "analyser les méthodes présentes")
     if not presents:
         raise SystemExit("aucune méthode n'a toutes ses variantes")
-    premier = charger_sorties(experiences / trouves[presents[0], reference][0] / "sorties" / f"{split}.npz")
+    premier = charger_sorties(experiences / trouves[presents[0], reference][0] / "sorties" / f"{split}.npz",
+                              ("groupes",))
     noms_groupes, poids = tirages_groupes(premier["groupes"], n_tirages, graine)
     ids = None
     series: dict[str, dict[str, Serie]] = {v: {} for v in variantes}
