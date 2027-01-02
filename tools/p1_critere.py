@@ -113,7 +113,8 @@ def serie(experiences: Path, noms: list[str], score: str, split: str, ids_ref: n
     """Charge les sorties de ``noms`` et calcule la série ; renvoie aussi les ids (triés) pour l'alignement."""
     e_full, m_full, e_t, m_t = [], [], [], []
     for nom in noms:
-        s = charger_sorties(experiences / nom / "sorties" / f"{split}.npz")
+        s = charger_sorties(experiences / nom / "sorties" / f"{split}.npz",
+                            ("ids", "groupes", "confusion", f"score_{score}"))
         ordre = np.argsort(s["ids"])
         ids = s["ids"][ordre]
         if ids_ref is not None and not np.array_equal(ids, ids_ref):
@@ -197,7 +198,8 @@ def analyser(experiences: Path, prefixe: str, schema: str, split: str = "test_re
                          "analyser les méthodes présentes")
     if not presents:
         raise SystemExit("aucune méthode n'a toutes ses variantes")
-    premier = charger_sorties(experiences / trouves[presents[0], reference][0] / "sorties" / f"{split}.npz")
+    premier = charger_sorties(experiences / trouves[presents[0], reference][0] / "sorties" / f"{split}.npz",
+                              ("groupes",))
     noms_groupes, poids = tirages_groupes(premier["groupes"], n_tirages, graine)
     ids = None
     series: dict[str, dict[str, Serie]] = {v: {} for v in variantes}
