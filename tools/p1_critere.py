@@ -100,7 +100,8 @@ def _par_groupe(sorties: dict, ordre: np.ndarray, noms_groupes: np.ndarray, cle:
     if not np.array_equal(noms_groupes[g], groupes):
         raise ValueError("groupes des tuiles différents de ceux de la première expérience")
     out = np.zeros((len(noms_groupes),) + v.shape[1:], np.float64)
-    np.add.at(out, g, v)
+    for i, tuile in zip(g, v):  # tuile par tuile, dans l'ordre : mêmes additions, au bit près, que np.add.at
+        out[i] += tuile
     return out
 
 
